@@ -69,3 +69,11 @@ Contrat : `docs/api/catalog.schema.graphql`.
 
 * Le contrat GraphQL est généré depuis le code (non écrit avant).
 * Les opérations bloquantes (MongoDB, appels HTTP) sont exécutées dans un pool de threads.
+
+## Mises à jour : lecture publique, remises, offres anti-gaspillage
+* Lecture du catalogue **sans jeton** (visiteur). Un jeton envoyé doit être valide. Toute mutation sans jeton répond `UNAUTHENTICATED`. Un produit archivé n'est visible que de `admin` et `catalog_manager`.
+* Catégories alimentaires ajoutées : Produits laitiers, Boulangerie, Charcuterie, Plats préparés, Surgelés, Boissons, Fruits et légumes.
+* Champs `discountPercent`, `discountUntil`, `effectivePriceCents` (prix à payer, remise comprise). Commandes facturées au prix effectif.
+* Mutations : `applyMarkdown(productId, percent, days)` (5 à 70 %), `clearMarkdown`, `applySuggestedMarkdowns(daysAhead, productIds)` (applique les remises suggérées par Stock).
+* Requêtes publiques : `availability(productId, lat, lon)` (où trouver le produit) et `antiWasteOffers(lat, lon, radiusKm, daysAhead, limit)`.
+* Calcul des prix : `services/catalog/pricing.py`, arrondi à la demi-unité supérieure en entiers (6 tests).

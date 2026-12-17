@@ -66,3 +66,8 @@ curl -s -H "Authorization: Bearer $ADMIN" http://localhost:8000/v1/admin/users  
 
 * Un rôle retiré n'est pris en compte qu'au prochain renouvellement du jeton (15 min).
 * HS256 avec secret partagé ; RS256 recommandé en production.
+
+## Mises à jour : rôle customer
+* Sixième rôle `customer`. `POST /v1/auth/register` (public, 30 requêtes par minute et par IP) crée un compte client, et seulement ce rôle.
+* Compte de démonstration : `customer@market.test`. L'e-mail de connexion est insensible à la casse.
+* Droits du client : lire le catalogue, créer une commande pour son propre e-mail, lire uniquement ses commandes. Voir ADR-006.

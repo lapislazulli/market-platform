@@ -69,3 +69,13 @@ SQL (preuve de la saga) : `SELECT kind, qty FROM inventory.stock_moves WHERE ord
 
 * `used` est mis à jour par le service à chaque changement de `on_hand` ; il n'est pas recalculé depuis les produits.
 * Les entrepôts sont une table de référence ; un produit appartient à un seul entrepôt.
+
+## Mises à jour : lots, FEFO, géolocalisation, anti-gaspillage
+Le stock est suivi par lot (quantité, entrepôt ou magasin, date limite). `stock` garde le total par produit.
+* `POST /v1/inventory/lots`, `GET /v1/inventory/lots?product_id=` : réception et liste des lots (refus si la date limite précède la réception).
+* `reserve` prend dans les lots qui expirent en premier (FEFO), jamais dans un lot périmé. `release` rend aux mêmes lots (table `stock_move_lots`).
+* `GET /v1/inventory/at-risk?days=&product_id=&lat=&lon=&radius_km=` : lots probablement invendus avec l'action suggérée (don, transfert, remise).
+* `POST /v1/inventory/lots/{id}/action` : `donate` ou `transfer` (vers un autre site, la date limite est conservée). `POST /v1/inventory/lots/expire` : radiation des lots périmés.
+* `GET /v1/inventory/{id}/locations?lat=&lon=` : sites qui ont le produit, du plus proche au plus éloigné. `GET /v1/inventory/waste-summary` : unités périmées, données ou transférées.
+* `GET/POST /v1/warehouses` : sites avec ville, latitude, longitude et type (`warehouse` ou `store`).
+Règles de calcul : `services/stock/waste.py` (10 tests dans `services/stock/tests`). Voir ADR-006.

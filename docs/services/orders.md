@@ -111,3 +111,11 @@ curl -s -X POST http://localhost:8000/v1/orders -H "Authorization: Bearer $ADMIN
 * Orchestration centralisée : point de couplage, assumé (voir ADR-003).
 * Une commande annulée reste enregistrée avec sa clé d'idempotence (rejouer la clé renvoie cette commande annulée).
 * Connexions PostgreSQL ouvertes par requête, sans pool.
+
+## Mises à jour
+* **Rôle customer** : peut créer une commande seulement pour son e-mail (403 sinon), lister et lire uniquement ses commandes (403 sur celle d'un autre, code `not_your_order`).
+* **Prix** : le service lit `effectivePriceCents` dans le catalogue (remise comprise).
+* **Kafka** : l'issue finale de chaque commande est publiée sur `orders.events` (e-mail remplacé par un pseudonyme). Variable `KAFKA_BOOTSTRAP`.
+* **Pool de connexions** (`psycopg_pool`) : débit x2,5 et latence p95 de 94 à 35 ms (voir `docs/performance.md`).
+* **Bulkhead** : attend jusqu'à 2 s un créneau libre au lieu de refuser tout de suite (29 erreurs 503 → 0 dans le test de course au stock).
+* 23 tests pytest.
