@@ -4,7 +4,7 @@
 include .env
 export
 
-.PHONY: help up down restart logs ps psql mongosh seed build token explain backup restore-test docs-up migrate load-data topics streaming replay lake lake-demo clean
+.PHONY: help up down restart logs ps psql mongosh seed build token explain backup restore-test docs-up migrate load-data topics streaming replay lake lake-demo scale-demo clean
 
 help: ## Show available targets
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | \
@@ -79,6 +79,9 @@ lake-demo: ## Quarantine demo, time-travel rollback and compaction measurement
 	docker compose --profile lake run --rm lake python pipeline.py quality-demo
 	docker compose --profile lake run --rm lake python timetravel.py
 	docker compose --profile lake run --rm lake python optimize.py
+
+scale-demo: ## Run 3 copies of the orders service behind the gateway, then kill one
+	./scripts/scale_demo.sh
 
 backup: ## Dump PostgreSQL + MongoDB into backups/<timestamp>/
 	./volet1-storage/scripts/backup.sh
