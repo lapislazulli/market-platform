@@ -6,6 +6,8 @@ from fastapi import FastAPI, Request, Response
 from fastapi.responses import JSONResponse
 from prometheus_client import CONTENT_TYPE_LATEST, Counter, Histogram, generate_latest
 
+from app.core.tracing import setup_tracing
+
 REQS = Counter("http_requests_total", "HTTP requests", ["service", "method", "path", "status"])
 LAT = Histogram("http_request_duration_seconds", "HTTP latency (s)", ["service", "method", "path"],
                 buckets=(0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5))
@@ -17,6 +19,7 @@ def configure_logging(service: str) -> None:
 
 
 def install(app: FastAPI, service: str) -> None:
+    setup_tracing(app, service)
     app.state.checks = {}  # name -> callable raising on failure (used by /health)
 
     @app.middleware("http")

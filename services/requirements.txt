@@ -10,3 +10,9 @@ prometheus-client==0.21.0
 pydantic==2.9.2
 graphql-core==3.2.5
 confluent-kafka==2.5.3
+opentelemetry-sdk==1.27.0
+opentelemetry-exporter-otlp-proto-http==1.27.0
+opentelemetry-instrumentation-fastapi==0.48b0
+opentelemetry-instrumentation-httpx==0.48b0
+opentelemetry-instrumentation-psycopg==0.48b0
+setuptools==75.1.0
