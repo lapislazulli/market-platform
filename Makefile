@@ -4,7 +4,7 @@
 include .env
 export
 
-.PHONY: help up down restart logs ps psql mongosh seed build token explain backup restore-test docs-up migrate load-data topics streaming replay clean
+.PHONY: help up down restart logs ps psql mongosh seed build token explain backup restore-test docs-up migrate load-data topics streaming replay lake lake-demo clean
 
 help: ## Show available targets
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | \
@@ -70,6 +70,15 @@ streaming: ## Start kafka and the spark streaming job
 
 replay: ## Replay one day of real Instacart orders (6 min) with a payment failure spike
 	python3 loaders/replay_instacart.py --minutes 6 --spike 8
+
+lake: ## Run the data lake pipeline (raw, staging, curated, consumption) and write the catalog and quality report
+	docker compose up -d minio
+	docker compose --profile lake run --rm lake python pipeline.py all
+
+lake-demo: ## Quarantine demo, time-travel rollback and compaction measurement
+	docker compose --profile lake run --rm lake python pipeline.py quality-demo
+	docker compose --profile lake run --rm lake python timetravel.py
+	docker compose --profile lake run --rm lake python optimize.py
 
 backup: ## Dump PostgreSQL + MongoDB into backups/<timestamp>/
 	./volet1-storage/scripts/backup.sh
