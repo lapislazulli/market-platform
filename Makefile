@@ -1,0 +1,69 @@
+# Market platform — convenience targets.
+# Usage: make up | down | logs | psql | mongosh | seed | explain | clean
+
+include .env
+export
+
+.PHONY: help up down restart logs ps psql mongosh seed build token explain backup restore-test docs-up migrate load-data clean
+
+help: ## Show available targets
+	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | \
+	  awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-12s\033[0m %s\n", $$1, $$2}'
+
+up: ## Start the whole stack (detached)
+	docker compose up -d
+
+down: ## Stop the stack (keep data volumes)
+	docker compose down
+
+restart: ## Restart the stack
+	docker compose down && docker compose up -d
+
+logs: ## Tail logs for all services
+	docker compose logs -f
+
+ps: ## Show container status
+	docker compose ps
+
+psql: ## Open a psql shell as the superuser
+	docker exec -it market-postgres psql -U $(POSTGRES_SUPERUSER) -d $(POSTGRES_DB)
+
+mongosh: ## Open a mongosh shell on the catalog database
+	docker exec -it market-mongodb mongosh -u $(MONGO_INITDB_ROOT_USERNAME) -p $(MONGO_INITDB_ROOT_PASSWORD) --authenticationDatabase admin $(MONGO_DB)
+
+seed: ## Re-apply Volet 1 seed data (idempotent)
+	docker exec -i market-postgres psql -U $(POSTGRES_SUPERUSER) -d $(POSTGRES_DB) < volet1-storage/postgres/scripts/seed.sql
+	docker exec -i market-mongodb mongosh -u $(MONGO_INITDB_ROOT_USERNAME) -p $(MONGO_INITDB_ROOT_PASSWORD) --authenticationDatabase admin $(MONGO_DB) < volet1-storage/mongodb/scripts/seed.js
+
+build: ## Rebuild and start the microservices + gateway
+	docker compose up -d --build auth stock payment catalog orders gateway
+
+token: ## Print a JWT: make token EMAIL=admin@market.test
+	@curl -s -X POST http://localhost:8000/v1/auth/login -H 'Content-Type: application/json' \
+	  -d '{"email":"$(or $(EMAIL),admin@market.test)","password":"$(DEMO_PASSWORD)"}' | python3 -c "import sys,json; print(json.load(sys.stdin)['access_token'])"
+
+explain: ## Run the EXPLAIN before/after-index demo
+	docker exec -i market-postgres psql -U $(POSTGRES_SUPERUSER) -d $(POSTGRES_DB) < volet1-storage/postgres/scripts/explain_demo.sql
+
+docs-up: ## Rebuild + publish service ports (dev) and open the interactive API docs in the browser
+	docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build auth stock payment catalog orders gateway
+	@sleep 8
+	@open http://localhost:8101/docs http://localhost:8102/docs http://localhost:8103/docs http://localhost:8104/docs http://localhost:8105/v1/graphql
+
+migrate: ## Apply the anti-waste / geolocation / customer-role migrations to an EXISTING database
+	docker exec -i market-postgres psql -v ON_ERROR_STOP=1 -U $(POSTGRES_SUPERUSER) -d $(POSTGRES_DB) < volet1-storage/postgres/init/21_stock_lots.sql
+	docker exec -i market-postgres psql -v ON_ERROR_STOP=1 -U $(POSTGRES_SUPERUSER) -d $(POSTGRES_DB) < volet1-storage/postgres/init/41_auth_customer_role.sql
+	docker exec -i market-mongodb mongosh -u $(MONGO_INITDB_ROOT_USERNAME) -p $(MONGO_INITDB_ROOT_PASSWORD) --authenticationDatabase admin $(MONGO_DB) < volet1-storage/mongodb/scripts/migrate_food_categories.js
+
+load-data: ## Load real products (Open Food Facts) and store locations, with stock lots + best-before dates
+	python3 loaders/load_stores.py
+	python3 loaders/load_openfoodfacts.py
+
+backup: ## Dump PostgreSQL + MongoDB into backups/<timestamp>/
+	./volet1-storage/scripts/backup.sh
+
+restore-test: ## Restore the latest backup into throwaway DBs and compare row counts
+	./volet1-storage/scripts/restore_test.sh
+
+clean: ## Stop and DELETE all data volumes (destructive)
+	docker compose down -v

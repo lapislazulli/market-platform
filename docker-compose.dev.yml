@@ -1,0 +1,15 @@
+# Dev-only override: publishes each service's port so you can open its interactive docs in a browser.
+#   docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d      (or: make docs-up)
+# The main docker-compose.yml keeps ONLY the gateway reachable from the host. These ports bypass the
+# gateway (no rate limit, no gateway JWT check) — services still verify the JWT and roles themselves.
+services:
+  auth:
+    ports: ["8101:8000"]      # http://localhost:8101/docs
+  orders:
+    ports: ["8102:8000"]      # http://localhost:8102/docs
+  stock:
+    ports: ["8103:8000"]      # http://localhost:8103/docs
+  payment:
+    ports: ["8104:8000"]      # http://localhost:8104/docs
+  catalog:
+    ports: ["8105:8000"]      # http://localhost:8105/v1/graphql  (GraphiQL)  and /docs

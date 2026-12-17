@@ -1,0 +1,241 @@
+# =====================================================================
+# Market platform — full local stack.
+# Start everything with: docker compose up -d   (or: make up)
+# Secrets come from .env (see .env.example).
+# =====================================================================
+
+x-svc-common: &svc-common
+  JWT_SECRET: ${JWT_SECRET}
+  JWT_ACCESS_TTL_MINUTES: ${JWT_ACCESS_TTL_MINUTES}
+  JWT_REFRESH_TTL_DAYS: ${JWT_REFRESH_TTL_DAYS}
+  DB_HOST: postgres
+  DB_PORT: "5432"
+  DB_NAME: ${POSTGRES_DB}
+
+x-svc-health: &svc-health
+  test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://localhost:8000/health', timeout=2).status==200 else 1)"]
+  interval: 10s
+  timeout: 3s
+  retries: 5
+
+services:
+
+  # ------------------------- Volet 1: PostgreSQL -------------------------
+  postgres:
+    image: postgres:16
+    container_name: market-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_SUPERUSER}
+      POSTGRES_PASSWORD: ${POSTGRES_SUPERUSER_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+      # Passed through so init SQL can set per-service role passwords
+      ORDERS_DB_PASSWORD: ${ORDERS_DB_PASSWORD}
+      INVENTORY_DB_PASSWORD: ${INVENTORY_DB_PASSWORD}
+      PAYMENTS_DB_PASSWORD: ${PAYMENTS_DB_PASSWORD}
+      AUTH_DB_PASSWORD: ${AUTH_DB_PASSWORD}
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      # Scripts in this folder run in alphabetical order on first init
+      - ./volet1-storage/postgres/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_SUPERUSER} -d ${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # ------------------------- Volet 1: MongoDB -------------------------
+  mongodb:
+    image: mongo:7
+    container_name: market-mongodb
+    restart: unless-stopped
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_INITDB_ROOT_USERNAME}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_INITDB_ROOT_PASSWORD}
+      MONGO_INITDB_DATABASE: ${MONGO_DB}
+      CATALOG_DB_USER: ${CATALOG_DB_USER}
+      CATALOG_DB_PASSWORD: ${CATALOG_DB_PASSWORD}
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongodata:/data/db
+      - ./volet1-storage/mongodb/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping')"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  mongo-express:
+    image: mongo-express:1.0.2
+    container_name: market-mongo-express
+    restart: unless-stopped
+    environment:
+      ME_CONFIG_MONGODB_ADMINUSERNAME: ${MONGO_INITDB_ROOT_USERNAME}
+      ME_CONFIG_MONGODB_ADMINPASSWORD: ${MONGO_INITDB_ROOT_PASSWORD}
+      ME_CONFIG_MONGODB_URL: mongodb://${MONGO_INITDB_ROOT_USERNAME}:${MONGO_INITDB_ROOT_PASSWORD}@mongodb:27017/
+      ME_CONFIG_BASICAUTH: "false"
+    ports:
+      - "8081:8081"
+    depends_on:
+      mongodb:
+        condition: service_healthy
+
+  # ------------------------- Volet 4: Kafka (KRaft) -------------------------
+  kafka:
+    image: apache/kafka:3.9.0
+    container_name: market-kafka
+    restart: unless-stopped
+    ports:
+      - "9092:9092"
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: INTERNAL://:19092,EXTERNAL://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:19092,EXTERNAL://localhost:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,INTERNAL:PLAINTEXT,EXTERNAL:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+
+  kafka-ui:
+    image: provectuslabs/kafka-ui:latest
+    container_name: market-kafka-ui
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      KAFKA_CLUSTERS_0_NAME: local
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:19092
+    depends_on:
+      - kafka
+
+  # ------------------------- Volet 2: MinIO (object store) -------------------------
+  minio:
+    image: minio/minio:latest
+    container_name: market-minio
+    restart: unless-stopped
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - minio-data:/data
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ------------------------- Volet 3: Observability -------------------------
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: market-prometheus
+    restart: unless-stopped
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./observability/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+
+  grafana:
+    image: grafana/grafana:latest
+    container_name: market-grafana
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: admin
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    depends_on:
+      - prometheus
+
+  # ------------------------- Volet 3: microservices -------------------------
+  # Each service has its OWN database credentials (isolation). Only the gateway is
+  # published on the host (http://localhost:8000).
+  auth:
+    build: { context: ./services, args: { SERVICE: auth } }
+    container_name: market-auth
+    restart: unless-stopped
+    environment:
+      <<: *svc-common
+      DB_USER: auth_svc
+      DB_PASSWORD: ${AUTH_DB_PASSWORD}
+      DEMO_PASSWORD: ${DEMO_PASSWORD}
+    depends_on: { postgres: { condition: service_healthy } }
+    healthcheck: *svc-health
+
+  stock:
+    build: { context: ./services, args: { SERVICE: stock } }
+    container_name: market-stock
+    restart: unless-stopped
+    environment:
+      <<: *svc-common
+      DB_USER: inventory_svc
+      DB_PASSWORD: ${INVENTORY_DB_PASSWORD}
+    depends_on: { postgres: { condition: service_healthy } }
+    healthcheck: *svc-health
+
+  payment:
+    build: { context: ./services, args: { SERVICE: payment } }
+    container_name: market-payment
+    restart: unless-stopped
+    environment:
+      <<: *svc-common
+      DB_USER: payments_svc
+      DB_PASSWORD: ${PAYMENTS_DB_PASSWORD}
+    depends_on: { postgres: { condition: service_healthy } }
+    healthcheck: *svc-health
+
+  catalog:
+    build: { context: ./services, args: { SERVICE: catalog } }
+    container_name: market-catalog
+    restart: unless-stopped
+    environment:
+      <<: *svc-common
+      MONGO_HOST: mongodb
+      MONGO_DB: ${MONGO_DB}
+      CATALOG_DB_USER: ${CATALOG_DB_USER}
+      CATALOG_DB_PASSWORD: ${CATALOG_DB_PASSWORD}
+      STOCK_URL: http://stock:8000
+      ORDERS_URL: http://orders:8000
+    depends_on: { mongodb: { condition: service_healthy } }
+    healthcheck: *svc-health
+
+  orders:
+    build: { context: ./services/orders }
+    container_name: market-orders
+    restart: unless-stopped
+    environment:
+      <<: *svc-common
+      DB_USER: orders_svc
+      DB_PASSWORD: ${ORDERS_DB_PASSWORD}
+      CATALOG_URL: http://catalog:8000
+      STOCK_URL: http://stock:8000
+      PAYMENT_URL: http://payment:8000
+    depends_on: { postgres: { condition: service_healthy } }
+    healthcheck: *svc-health
+
+  gateway:
+    image: nginx:1.27-alpine
+    container_name: market-gateway
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./infra/gateway/nginx.conf:/etc/nginx/nginx.conf:ro
+    depends_on: [auth]
+
+volumes:
+  pgdata:
+  mongodata:
+  minio-data:

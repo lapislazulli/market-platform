@@ -1,0 +1,18 @@
+global:
+  scrape_interval: 5s          # fast collection: degraded service detected within seconds
+  evaluation_interval: 5s
+
+scrape_configs:
+  - job_name: market-services
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["auth:8000"]
+        labels: { service: auth }
+      - targets: ["orders:8000"]
+        labels: { service: orders }
+      - targets: ["stock:8000"]
+        labels: { service: stock }
+      - targets: ["payment:8000"]
+        labels: { service: payment }
+      - targets: ["catalog:8000"]
+        labels: { service: catalog }
