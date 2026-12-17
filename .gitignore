@@ -1,0 +1,46 @@
+# Secrets — never commit
+.env
+*.env
+!.env.example
+
+# Python
+__pycache__/
+.pytest_cache/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+
+# Node
+node_modules/
+npm-debug.log*
+yarn-error.log*
+
+# Data volumes / local stores
+data/
+pgdata/
+mongodata/
+minio-data/
+*.log
+
+# Spark / lakehouse local output
+spark-warehouse/
+checkpoints/
+*.crc
+_delta_log/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# IDE
+.idea/
+*.iml
+.vscode/
+
+# Source documents (keep the repo code-only; these live alongside but aren't tracked)
+*.docx
+*.pptx
+
+# Local database backups
+backups/
