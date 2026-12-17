@@ -1,11 +1,11 @@
 -- demo data, safe to run twice. Same products as the mongodb seed (product_id 1 to 6). Money in cents.
 -- Auth users are created by the auth service at startup, so no password hash is stored in the repo.
 
-INSERT INTO inventory.warehouses (name, capacity, used) VALUES
-    ('Entrepôt Paris Nord', 10000, 9100),
-    ('Entrepôt Lyon Sud',   10000, 6100),
-    ('Entrepôt Lille',      10000, 7800),
-    ('Entrepôt Marseille',  10000, 4500)
+INSERT INTO inventory.warehouses (name, kind, city, lat, lon, capacity, used) VALUES
+    ('Entrepôt Paris Nord', 'warehouse', 'Saint-Denis', 48.936, 2.357, 10000, 9100),
+    ('Entrepôt Lyon Sud',   'warehouse', 'Lyon',        45.700, 4.830, 10000, 6100),
+    ('Entrepôt Lille',      'warehouse', 'Lille',       50.629, 3.057, 10000, 7800),
+    ('Entrepôt Marseille',  'warehouse', 'Marseille',   43.296, 5.370, 10000, 4500)
 ON CONFLICT (name) DO NOTHING;
 
 INSERT INTO inventory.stock (product_id, warehouse_id, on_hand, reserved)
@@ -20,6 +20,12 @@ FROM (VALUES
 ) AS v(product_id, wh_name, on_hand)
 JOIN inventory.warehouses w ON w.name = v.wh_name
 ON CONFLICT (product_id) DO NOTHING;
+
+-- stock is tracked per lot: one lot without date for each seeded stock line
+INSERT INTO inventory.stock_lots (product_id, warehouse_id, qty, reserved, received_on, expires_on)
+SELECT s.product_id, s.warehouse_id, s.on_hand, s.reserved, current_date, NULL
+FROM inventory.stock s
+WHERE NOT EXISTS (SELECT 1 FROM inventory.stock_lots l WHERE l.product_id = s.product_id);
 
 INSERT INTO orders.customers (email, full_name) VALUES
     ('claire.m@example.test', 'Claire M.'),

@@ -28,4 +28,6 @@ for (const p of products) {
   db.catalog.updateOne({ product_id: p.product_id },
     { $set: { ...p, updated_at: now }, $setOnInsert: { created_at: now } }, { upsert: true });
 }
+// the catalog service hands out product ids from this counter: it must start after the seeded ids
+db.counters.updateOne({ _id: 'product_id' }, { $max: { seq: 6 } }, { upsert: true });
 print('[seed] ' + db.catalog.countDocuments() + ' products in ' + dbName);

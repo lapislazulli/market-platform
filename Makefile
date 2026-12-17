@@ -1,10 +1,13 @@
 # Market platform — convenience targets.
 # Usage: make up | down | logs | psql | mongosh | seed | explain | clean
 
-include .env
+-include .env
 export
 
-.PHONY: help up down restart logs ps psql mongosh seed build token explain backup restore-test docs-up migrate load-data topics streaming replay lake lake-demo scale-demo replica failover-demo contract-test contract-test-live clean
+.PHONY: all help up down restart logs ps psql mongosh seed build token explain backup restore-test docs-up migrate load-data topics streaming replay lake lake-demo scale-demo replica failover-demo contract-test contract-test-live clean
+
+all: ## Everything, from a fresh clone: config, containers, seed, streaming, replica, real data, data lake
+	./scripts/bootstrap.sh
 
 help: ## Show available targets
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | \
