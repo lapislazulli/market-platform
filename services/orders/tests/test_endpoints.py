@@ -31,7 +31,16 @@ class StubService:
         return 2
 
 
-client = TestClient(create_app(order_service=StubService()))
+class StubAccounts:
+    """account id -> e-mail, like the Auth service lookup"""
+    def __init__(self):
+        self.emails = {"101": "lea@example.test", "102": "someone@else.test", "103": "intruder@example.test"}
+
+    def email(self, account_id):
+        return self.emails.get(account_id)
+
+
+client = TestClient(create_app(order_service=StubService(), accounts=StubAccounts()))
 
 
 def auth(role: str, ttl: int = 900) -> dict:
@@ -106,13 +115,16 @@ class OwnerAwareStub(StubService):
         return super().get(ref)
 
 
+IDS = {"lea@example.test": "101", "someone@else.test": "102", "intruder@example.test": "103"}
+
+
 def customer_headers(email="lea@example.test"):
-    return {"Authorization": f"Bearer {make_token(email, ['customer'])}"}
+    return {"Authorization": f"Bearer {make_token(IDS[email], ['customer'])}"}
 
 
 def test_customer_can_order_for_themselves_but_not_for_someone_else():
     stub = OwnerAwareStub()
-    c = TestClient(create_app(order_service=stub))
+    c = TestClient(create_app(order_service=stub, accounts=StubAccounts()))
     ok = c.post("/v1/orders", json=BODY, headers={"Idempotency-Key": "k-123", **customer_headers("lea@example.test")})
     assert ok.status_code == 201
     other = c.post("/v1/orders", json=BODY, headers={"Idempotency-Key": "k-124", **customer_headers("someone@else.test")})
@@ -121,7 +133,7 @@ def test_customer_can_order_for_themselves_but_not_for_someone_else():
 
 def test_customer_listing_and_reading_are_scoped_to_their_login():
     stub = OwnerAwareStub()
-    c = TestClient(create_app(order_service=stub))
+    c = TestClient(create_app(order_service=stub, accounts=StubAccounts()))
     assert c.get("/v1/orders", headers=customer_headers()).status_code == 200
     assert c.get("/v1/orders/48500", headers=customer_headers()).status_code == 200
     assert stub.seen == [("list", "lea@example.test"), ("get", "lea@example.test")]
@@ -131,7 +143,20 @@ def test_customer_listing_and_reading_are_scoped_to_their_login():
 
 def test_staff_are_not_filtered_and_customer_cannot_use_internal_routes():
     stub = OwnerAwareStub()
-    c = TestClient(create_app(order_service=stub))
+    c = TestClient(create_app(order_service=stub, accounts=StubAccounts()))
     c.get("/v1/orders", headers=auth("analyst"))
     assert stub.seen == [("list", None)]
     assert c.get("/v1/orders/by-product/3", headers=customer_headers()).status_code == 403
+
+
+def test_the_token_carries_no_email():
+    import jwt
+    token = customer_headers()["Authorization"].split()[1]
+    payload = jwt.decode(token, options={"verify_signature": False})
+    assert "@" not in str(payload) and payload["sub"] == "101"
+
+
+def test_unknown_customer_account_is_refused():
+    c = TestClient(create_app(order_service=OwnerAwareStub(), accounts=StubAccounts()))
+    h = {"Authorization": f"Bearer {make_token('999', ['customer'])}"}
+    assert c.get("/v1/orders", headers=h).status_code == 403

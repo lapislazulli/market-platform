@@ -6,6 +6,7 @@ info:
     Connexion, jetons JWT et gestion des rôles (RBAC).
     Jeton d'accès valable 15 minutes, jeton de renouvellement valable 7 jours. Mots de passe hachés en bcrypt.
     Rôles : admin, catalog_manager, analyst, logistics, service_account, customer.
+    Le jeton ne contient aucune donnée personnelle : `sub` est l'identifiant du compte (pas l'e-mail), avec `roles` et `exp`.
 servers:
   - url: http://localhost:8000
     description: API gateway
@@ -78,6 +79,7 @@ paths:
     get:
       tags: [auth]
       summary: Qui suis-je
+      description: "`sub` est l'identifiant du compte." 
       responses:
         '200':
           description: Identité du jeton
@@ -90,6 +92,31 @@ paths:
                   sub: { type: string }
                   roles: { type: array, items: { $ref: '#/components/schemas/Role' } }
         '401': { $ref: '#/components/responses/Unauthorized' }
+  /v1/auth/accounts/{account_id}:
+    get:
+      tags: [auth]
+      summary: Compte d'un identifiant (interne)
+      description: |
+        Rôles : admin, service_account. Le jeton ne porte que l'identifiant du compte ; un service qui a besoin de l'e-mail
+        (Orders, pour rattacher une commande au client) le demande ici.
+      parameters:
+        - { name: account_id, in: path, required: true, schema: { type: integer } }
+      responses:
+        '200':
+          description: Compte
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, email, roles]
+                properties:
+                  id: { type: integer }
+                  email: { type: string }
+                  roles: { type: array, items: { $ref: '#/components/schemas/Role' } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationError' }
   /v1/admin/users:
     get:
       tags: [admin]
@@ -237,6 +264,11 @@ components:
           schema: { $ref: '#/components/schemas/Error' }
     Conflict:
       description: L'utilisateur existe déjà
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    NotFound:
+      description: Compte inconnu
       content:
         application/json:
           schema: { $ref: '#/components/schemas/Error' }

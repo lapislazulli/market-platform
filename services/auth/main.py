@@ -64,10 +64,17 @@ app = create_app("auth", "Market — Auth API", "JWT login and RBAC administrati
 app.state.checks["postgres"] = lambda: connect().close()
 
 
-def user_roles(conn, email: str) -> list[str]:
-    rows = conn.execute("SELECT r.name FROM auth.users u JOIN auth.user_roles ur ON ur.user_id = u.id "
-                        "JOIN auth.roles r ON r.id = ur.role_id WHERE u.email = %s", (email,)).fetchall()
+def user_roles(conn, user_id: int) -> list[str]:
+    rows = conn.execute("SELECT r.name FROM auth.user_roles ur JOIN auth.roles r ON r.id = ur.role_id "
+                        "WHERE ur.user_id = %s ORDER BY r.name", (user_id,)).fetchall()
     return [r["name"] for r in rows]
+
+
+def account_id(sub: str) -> int:
+    """The token subject is the account id (no e-mail in the token: it can be read by anyone who holds it)."""
+    if not sub.isdigit():
+        raise HTTPException(401, "Invalid token subject")
+    return int(sub)
 
 
 def audit(conn, email: str | None, action: str, outcome: int) -> None:
@@ -103,7 +110,7 @@ class RoleAssignIn(BaseModel):
 @app.post("/v1/auth/login", tags=["auth"])
 def login(body: LoginIn):
     with connect() as conn:
-        user = conn.execute("SELECT email, password_hash, is_active FROM auth.users WHERE lower(email) = lower(%s)",
+        user = conn.execute("SELECT id, email, password_hash, is_active FROM auth.users WHERE lower(email) = lower(%s)",
                             (body.email,)).fetchone()
         ok = bool(user and user["is_active"] and
                   bcrypt.checkpw(body.password.encode(), user["password_hash"].encode()))
@@ -111,9 +118,10 @@ def login(body: LoginIn):
         if not ok:
             log.warning("401 user=%s action=login reason=bad_credentials", body.email)
             raise HTTPException(401, "Invalid email or password")
-        roles = user_roles(conn, user["email"])
-    return {"access_token": make_token(user["email"], roles), "token_type": "bearer", "expires_in": ACCESS_TTL,
-            "refresh_token": make_token(user["email"], roles, ttl=REFRESH_TTL, typ="refresh"), "roles": roles}
+        roles = user_roles(conn, user["id"])
+    sub_ = str(user["id"])
+    return {"access_token": make_token(sub_, roles), "token_type": "bearer", "expires_in": ACCESS_TTL,
+            "refresh_token": make_token(sub_, roles, ttl=REFRESH_TTL, typ="refresh"), "roles": roles}
 
 
 @app.post("/v1/auth/register", status_code=201, tags=["auth"])
@@ -139,7 +147,7 @@ def refresh(body: RefreshIn):
     except jwt.PyJWTError:
         raise HTTPException(401, "Invalid or expired refresh token")
     with connect() as conn:  # roles are re-read: a revoked role disappears at the next refresh
-        roles = user_roles(conn, claims.sub)
+        roles = user_roles(conn, account_id(claims.sub))
     return {"access_token": make_token(claims.sub, roles), "token_type": "bearer", "expires_in": ACCESS_TTL}
 
 
@@ -154,6 +162,16 @@ def verify(response: Response, claims: Claims = Depends(get_claims)):
 @app.get("/v1/auth/me", tags=["auth"])
 def me(claims: Claims = Depends(get_claims)):
     return {"sub": claims.sub, "roles": claims.roles}
+
+
+@app.get("/v1/auth/accounts/{account_id}", tags=["auth"])
+def get_account(account_id: int, claims: Claims = Depends(require_roles("admin", "service_account"))):
+    """Internal: lets a service find the e-mail behind a token subject."""
+    with connect() as conn:
+        row = conn.execute("SELECT id, email FROM auth.users WHERE id = %s", (account_id,)).fetchone()
+        if not row:
+            raise HTTPException(404, "Unknown account")
+        return {"id": row["id"], "email": row["email"], "roles": user_roles(conn, row["id"])}
 
 
 @app.get("/v1/admin/users", tags=["admin"])

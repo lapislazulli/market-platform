@@ -1,6 +1,7 @@
 """Entry point: creates the FastAPI application of the Orders service (schema PostgreSQL `orders`)."""
 from fastapi import FastAPI
 
+from app.clients.accounts_client import AccountsClient
 from app.clients.catalog_client import CatalogClient
 from app.clients.events import EventPublisher
 from app.clients.payment_client import PaymentClient
@@ -24,7 +25,7 @@ def build_order_service(settings: Settings) -> OrderService:
         events=EventPublisher(settings.kafka_bootstrap, settings.events_topic))
 
 
-def create_app(order_service: OrderService | None = None) -> FastAPI:
+def create_app(order_service: OrderService | None = None, accounts=None) -> FastAPI:
     settings = Settings.from_env()
     configure_logging(settings.service_name)
     app = FastAPI(title="Market — Orders API", description="Order creation (saga) and read.", version="1.0.0")
@@ -32,6 +33,7 @@ def create_app(order_service: OrderService | None = None) -> FastAPI:
     app.state.checks["postgres"] = ping
     handlers.register(app)                                    # common error format
     app.state.order_service = order_service or build_order_service(settings)
+    app.state.accounts = accounts or AccountsClient(ResilientClient("auth", settings.auth_url))
     app.include_router(orders.router)
     return app
 

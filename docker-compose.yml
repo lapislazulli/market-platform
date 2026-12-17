@@ -5,6 +5,7 @@
 # =====================================================================
 
 x-svc-common: &svc-common
+  TZ: Europe/Paris
   OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4318
   JWT_SECRET: ${JWT_SECRET}
   JWT_ACCESS_TTL_MINUTES: ${JWT_ACCESS_TTL_MINUTES}
@@ -319,6 +320,7 @@ services:
     profiles: ["lake"]
     environment:
       LAKE_BUCKET: ${MINIO_BUCKET}
+      TZ: Europe/Paris
       S3_ENDPOINT: http://minio:9000
       MINIO_ROOT_USER: ${MINIO_ROOT_USER}
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}

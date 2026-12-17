@@ -29,7 +29,7 @@ def spark_session(app="market-lake"):
          .config("spark.hadoop.fs.s3a.connection.ssl.enabled", "false")
          .config("spark.hadoop.fs.s3a.impl", "org.apache.hadoop.fs.s3a.S3AFileSystem")
          .config("spark.sql.shuffle.partitions", "4")
-         .config("spark.sql.session.timeZone", "UTC")
+         .config("spark.sql.session.timeZone", os.environ.get("TZ", "UTC"))
          .getOrCreate())
     s.sparkContext.setLogLevel("ERROR")
     return s
