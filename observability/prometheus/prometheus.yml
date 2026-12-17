@@ -16,3 +16,5 @@ scrape_configs:
         labels: { service: payment }
       - targets: ["catalog:8000"]
         labels: { service: catalog }
+      - targets: ["dashboard:8000"]
+        labels: { service: dashboard }
