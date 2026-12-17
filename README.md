@@ -4,25 +4,22 @@ Projet du Mastère Spécialisé Data & Generative AI Engineering. Plateforme pou
 temps réel Kafka et Spark, data lake Delta, supervision, et un module anti-gaspillage.
 
 Documentation : [architecture](docs/ARCHITECTURE.md) · [mesures de performance](docs/performance.md) · [déroulé de la démonstration](docs/DEMO.md) ·
-[ADR](docs/adr) · [contrats d'API](docs/contracts.md) · [fiches des services](docs/services) · [catalogue de données](docs/lake/data_catalog.md)
+[dossier technique](docs/dossier/dossier-technique.pdf) · [ADR](docs/adr) · [contrats d'API](docs/contracts.md) · [fiches des services](docs/services) · [catalogue de données](docs/lake/data_catalog.md)
 
 ## Démarrage
 
-Prérequis : Docker Desktop, Python 3.9 ou plus récent (pour les scripts de chargement).
+Prérequis : Docker Desktop et Python 3.9 ou plus récent. Pour les commandes réelles : les fichiers Instacart de Kaggle dans `~/Downloads/archive-2` (ou `INSTACART_DIR`).
 
 ```bash
-cp .env.example .env     # puis changer les mots de passe
-make up                  # bases, Kafka, MinIO, Prometheus, Grafana, microservices, gateway
-make streaming           # topic Kafka et job Spark
-python3 loaders/load_stores.py && python3 loaders/load_openfoodfacts.py     # magasins et produits réels (environ 5 min)
-python3 loaders/instacart_sample.py   # échantillon des commandes Instacart (fichiers Kaggle dans ~/Downloads/archive-2, ou INSTACART_DIR)
-make lake                # data lake : raw, staging, curated, consumption
-make replica             # réplica PostgreSQL en lecture seule
-python3 loaders/cache_images.py   # photos produits (à relancer si le serveur d'Open Food Facts ne répond pas)
+make all
 ```
 
-Les commandes utiles : `make help`. Tests : `python3 tests/e2e/smoke.py` (plateforme démarrée), `python3 tests/e2e/concurrency.py`,
-tests unitaires dans `services/*/tests`.
+Une seule commande, depuis un clone neuf : crée le `.env` à partir de `.env.example`, construit et démarre les conteneurs, charge les données de démonstration,
+crée le topic Kafka, démarre le job Spark et la réplica PostgreSQL, charge les magasins (API Adresse) et les produits réels (Open Food Facts), prépare l'échantillon
+Instacart, remplit le data lake, puis vérifie le tout. Environ 7 minutes, et elle peut être relancée sans rien dupliquer (testé depuis un clone vide).
+Ensuite : `make replay` pour faire passer une journée de commandes réelles dans Kafka et Spark.
+
+Les commandes utiles : `make help`. Tests : `make contract-test`, `python3 tests/e2e/smoke.py`, `python3 tests/e2e/concurrency.py`, tests unitaires dans `services/*/tests`.
 
 ## Adresses
 

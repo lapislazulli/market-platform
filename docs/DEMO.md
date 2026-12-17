@@ -3,12 +3,9 @@
 ## Avant de commencer (une seule fois)
 
 ```bash
-cp .env.example .env            # puis éditer les mots de passe
-make up                         # bases, Kafka, MinIO, Prometheus, Grafana, microservices, gateway
-make topics && make streaming   # topic Kafka (3 partitions) et job Spark
-python3 loaders/load_stores.py && python3 loaders/load_openfoodfacts.py   # 12 magasins, environ 240 produits réels (5 min)
-python3 loaders/instacart_sample.py                                       # échantillon Instacart (fichiers dans ~/Downloads/archive-2)
-make lake                       # remplit le data lake
+make all          # tout, depuis un clone neuf (environ 7 min) ; peut être relancé sans risque
+make docs-up      # facultatif : pages Swagger et GraphiQL sur les ports 8101 à 8106
+python3 loaders/cache_images.py   # photos produits, si le serveur d'Open Food Facts répond
 ```
 
 Onglets à ouvrir : **l'application http://localhost:8000/app/**, Grafana http://localhost:3000 (admin / admin, tableau « Market - platform health »), Prometheus http://localhost:9090,
