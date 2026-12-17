@@ -37,6 +37,7 @@ services:
       AUTH_DB_PASSWORD: ${AUTH_DB_PASSWORD}
       ANALYTICS_DB_PASSWORD: ${ANALYTICS_DB_PASSWORD}
       LAKE_DB_PASSWORD: ${LAKE_DB_PASSWORD}
+      REPLICATOR_PASSWORD: ${REPLICATOR_PASSWORD}
     ports:
       - "5432:5432"
     volumes:
@@ -48,6 +49,30 @@ services:
       interval: 5s
       timeout: 5s
       retries: 10
+
+  # read-only copy of the primary, kept up to date by streaming replication (make replica)
+  postgres-replica:
+    image: postgres:16
+    container_name: market-postgres-replica
+    profiles: ["ha"]
+    restart: unless-stopped
+    user: postgres
+    environment:
+      PGDATA: /var/lib/postgresql/data/pgdata
+      REPLICATOR_PASSWORD: ${REPLICATOR_PASSWORD}
+    entrypoint: ["/replica-entrypoint.sh"]
+    ports:
+      - "5433:5432"
+    volumes:
+      - pgreplica:/var/lib/postgresql/data
+      - ./volet1-storage/postgres/replica-entrypoint.sh:/replica-entrypoint.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_SUPERUSER} -d ${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    depends_on:
+      postgres: { condition: service_healthy }
 
   # ------------------------- Volet 1: MongoDB -------------------------
   mongodb:
@@ -315,6 +340,7 @@ services:
 
 volumes:
   pgdata:
+  pgreplica:
   mongodata:
   minio-data:
   spark-checkpoints:

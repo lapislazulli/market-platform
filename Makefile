@@ -4,7 +4,7 @@
 include .env
 export
 
-.PHONY: help up down restart logs ps psql mongosh seed build token explain backup restore-test docs-up migrate load-data topics streaming replay lake lake-demo scale-demo clean
+.PHONY: help up down restart logs ps psql mongosh seed build token explain backup restore-test docs-up migrate load-data topics streaming replay lake lake-demo scale-demo replica failover-demo clean
 
 help: ## Show available targets
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | \
@@ -82,6 +82,12 @@ lake-demo: ## Quarantine demo, time-travel rollback and compaction measurement
 
 scale-demo: ## Run 3 copies of the orders service behind the gateway, then kill one
 	./scripts/scale_demo.sh
+
+replica: ## Start the read-only postgres replica (streaming replication)
+	docker compose --profile ha up -d postgres-replica
+
+failover-demo: ## Kill a throwaway primary and promote its replica
+	./scripts/failover_demo.sh
 
 backup: ## Dump PostgreSQL + MongoDB into backups/<timestamp>/
 	./volet1-storage/scripts/backup.sh
