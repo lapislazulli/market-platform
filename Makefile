@@ -4,7 +4,7 @@
 include .env
 export
 
-.PHONY: help up down restart logs ps psql mongosh seed build token explain backup restore-test docs-up migrate load-data topics streaming replay lake lake-demo scale-demo replica failover-demo clean
+.PHONY: help up down restart logs ps psql mongosh seed build token explain backup restore-test docs-up migrate load-data topics streaming replay lake lake-demo scale-demo replica failover-demo contract-test contract-test-live clean
 
 help: ## Show available targets
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | \
@@ -88,6 +88,12 @@ replica: ## Start the read-only postgres replica (streaming replication)
 
 failover-demo: ## Kill a throwaway primary and promote its replica
 	./scripts/failover_demo.sh
+
+contract-test: ## The code must match the contracts in contracts/ (no stack needed)
+	./tests/contract/run_static.sh
+
+contract-test-live: ## Real responses of the running platform must match the contracts
+	./tests/contract/run_live.sh
 
 backup: ## Dump PostgreSQL + MongoDB into backups/<timestamp>/
 	./volet1-storage/scripts/backup.sh

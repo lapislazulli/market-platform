@@ -1,0 +1,249 @@
+openapi: 3.1.0
+info:
+  title: Market — Auth API
+  version: 1.0.0
+  description: |
+    Connexion, jetons JWT et gestion des rôles (RBAC).
+    Jeton d'accès valable 15 minutes, jeton de renouvellement valable 7 jours. Mots de passe hachés en bcrypt.
+    Rôles : admin, catalog_manager, analyst, logistics, service_account, customer.
+servers:
+  - url: http://localhost:8000
+    description: API gateway
+security:
+  - bearerAuth: []
+tags:
+  - name: auth
+  - name: admin
+paths:
+  /v1/auth/login:
+    post:
+      tags: [auth]
+      summary: Se connecter
+      description: Public. Limité à 30 requêtes par minute et par IP au gateway.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LoginIn' }
+      responses:
+        '200':
+          description: Jetons émis
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Tokens' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/auth/register:
+    post:
+      tags: [auth]
+      summary: Créer un compte client
+      description: Public. Ne donne que le rôle `customer` ; les comptes de l'équipe sont créés par un admin.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RegisterIn' }
+      responses:
+        '201':
+          description: Compte créé
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Account' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/auth/refresh:
+    post:
+      tags: [auth]
+      summary: Renouveler le jeton d'accès
+      description: Public. Les rôles sont relus en base, un rôle retiré disparaît au renouvellement.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RefreshIn' }
+      responses:
+        '200':
+          description: Nouveau jeton d'accès
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AccessToken' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+  /v1/auth/me:
+    get:
+      tags: [auth]
+      summary: Qui suis-je
+      responses:
+        '200':
+          description: Identité du jeton
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [sub, roles]
+                properties:
+                  sub: { type: string }
+                  roles: { type: array, items: { $ref: '#/components/schemas/Role' } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /v1/admin/users:
+    get:
+      tags: [admin]
+      summary: Lister les utilisateurs
+      description: "Rôle requis : admin."
+      responses:
+        '200':
+          description: Utilisateurs et rôles
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  required: [email, is_active, created_at, roles]
+                  properties:
+                    email: { type: string }
+                    is_active: { type: boolean }
+                    created_at: { type: string, format: date-time }
+                    roles: { type: array, items: { $ref: '#/components/schemas/Role' } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [admin]
+      summary: Créer un utilisateur
+      description: "Rôle requis : admin."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UserIn' }
+      responses:
+        '201':
+          description: Utilisateur créé
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Account' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+  /v1/admin/roles:
+    post:
+      tags: [admin]
+      summary: Attribuer un rôle
+      description: "Rôle requis : admin."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RoleAssignIn' }
+      responses:
+        '201':
+          description: Rôle attribué (assigned = false si l'utilisateur l'avait déjà)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [email, role, assigned]
+                properties:
+                  email: { type: string }
+                  role: { $ref: '#/components/schemas/Role' }
+                  assigned: { type: boolean }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: access_token renvoyé par POST /v1/auth/login
+  schemas:
+    Role:
+      type: string
+      enum: [admin, catalog_manager, analyst, logistics, service_account, customer]
+    LoginIn:
+      type: object
+      required: [email, password]
+      properties:
+        email: { type: string }
+        password: { type: string }
+    RegisterIn:
+      type: object
+      required: [email, password]
+      properties:
+        email: { type: string, pattern: '^[^@\s]+@[^@\s]+\.[^@\s]+$', maxLength: 120 }
+        password: { type: string, minLength: 8, maxLength: 72 }
+    RefreshIn:
+      type: object
+      required: [refresh_token]
+      properties:
+        refresh_token: { type: string }
+    UserIn:
+      type: object
+      required: [email, password, roles]
+      properties:
+        email: { type: string, minLength: 5, maxLength: 120 }
+        password: { type: string, minLength: 8, maxLength: 72 }
+        roles: { type: array, minItems: 1, items: { type: string } }
+    RoleAssignIn:
+      type: object
+      required: [email, role]
+      properties:
+        email: { type: string }
+        role: { type: string }
+    AccessToken:
+      type: object
+      required: [access_token, token_type, expires_in]
+      properties:
+        access_token: { type: string }
+        token_type: { type: string, enum: [bearer] }
+        expires_in: { type: integer, description: secondes }
+    Tokens:
+      allOf:
+        - $ref: '#/components/schemas/AccessToken'
+        - type: object
+          required: [refresh_token, roles]
+          properties:
+            refresh_token: { type: string }
+            roles: { type: array, items: { $ref: '#/components/schemas/Role' } }
+    Account:
+      type: object
+      required: [email, roles]
+      properties:
+        email: { type: string }
+        roles: { type: array, items: { type: string } }
+    Error:
+      type: object
+      required: [detail]
+      properties:
+        detail: {}
+        code: { type: string }
+  responses:
+    Unauthorized:
+      description: Jeton absent, invalide ou expiré, ou identifiants incorrects
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Forbidden:
+      description: Rôle insuffisant
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Conflict:
+      description: L'utilisateur existe déjà
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    ValidationError:
+      description: Corps de requête invalide
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    TooManyRequests:
+      description: Limite de débit du gateway dépassée

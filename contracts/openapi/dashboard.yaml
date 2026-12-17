@@ -1,0 +1,101 @@
+openapi: 3.1.0
+info:
+  title: Market — Dashboard API
+  version: 1.0.0
+  description: |
+    Chiffres de l'onglet « Vue d'ensemble ». Les indicateurs viennent du flux Kafka traité par Spark (schéma analytics),
+    le stock vient de l'API Stock. Si Stock est indisponible, les champs de stock valent null et le reste répond.
+servers:
+  - url: http://localhost:8000
+    description: API gateway
+security:
+  - bearerAuth: []
+tags:
+  - name: dashboard
+paths:
+  /v1/dashboard/summary:
+    get:
+      tags: [dashboard]
+      summary: Indicateurs du jour
+      description: "Rôles : admin, catalog_manager, analyst, logistics (un client reçoit 403)."
+      responses:
+        '200':
+          description: Indicateurs
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Summary' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+components:
+  securitySchemes:
+    bearerAuth: { type: http, scheme: bearer, bearerFormat: JWT }
+  schemas:
+    Summary:
+      type: object
+      required: [orders_today, revenue_cents, avg_basket_cents, payment_failed_today, cancelled_today, stockout_rate_pct,
+                 low_stock, orders_per_minute, alerts, waste, pipeline, data_freshness, source]
+      properties:
+        orders_today: { type: integer, minimum: 0 }
+        revenue_cents: { type: integer, minimum: 0 }
+        avg_basket_cents: { type: integer, minimum: 0 }
+        payment_failed_today: { type: integer, minimum: 0 }
+        cancelled_today: { type: integer, minimum: 0 }
+        stockout_rate_pct: { type: [number, 'null'] }
+        low_stock:
+          type: [array, 'null']
+          items:
+            type: object
+            required: [product_id, available]
+            properties:
+              product_id: { type: integer }
+              available: { type: integer }
+        orders_per_minute:
+          type: array
+          items:
+            type: object
+            required: [minute, orders, payment_failed, cancelled]
+            properties:
+              minute: { type: string, examples: ['20:08'] }
+              orders: { type: integer }
+              payment_failed: { type: integer }
+              cancelled: { type: integer }
+        alerts:
+          type: array
+          items:
+            type: object
+            required: [kind, severity, message, window_start]
+            properties:
+              kind: { type: string, examples: [payment_failures, order_spike] }
+              severity: { type: string, enum: [info, warning, critical] }
+              message: { type: string }
+              window_start: { type: string, format: date-time }
+        waste:
+          type: object
+          required: [lots_at_risk_3_days, last_30_days]
+          properties:
+            lots_at_risk_3_days: { type: [integer, 'null'] }
+            last_30_days: { type: [array, 'null'] }
+        pipeline:
+          description: dernier micro-batch Spark, null tant que le job n'a rien traité
+          type: [object, 'null']
+          properties:
+            batch_id: { type: integer }
+            at: { type: string, format: date-time }
+            input_rows: { type: integer }
+            processed_rate: { type: [number, 'null'] }
+            batch_ms: { type: [integer, 'null'] }
+            lag_messages: { type: [integer, 'null'] }
+        data_freshness: { type: [string, 'null'], format: date-time }
+        source: { type: string }
+    Error:
+      type: object
+      required: [detail]
+      properties:
+        detail: {}
+  responses:
+    Unauthorized:
+      description: Jeton absent, invalide ou expiré
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    Forbidden:
+      description: Rôle insuffisant
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }

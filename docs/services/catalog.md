@@ -63,7 +63,7 @@ curl -s -X POST http://localhost:8000/v1/graphql -H "Authorization: Bearer $ANAL
   -d '{"query":"{ products(search:\"casque\") { productId name priceCents available } }"}'
 ```
 
-Contrat : `docs/api/catalog.schema.graphql`.
+Contrat : `contracts/catalog.graphql` (vérifié par `make contract-test`).
 
 ## Limites
 

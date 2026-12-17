@@ -1,0 +1,112 @@
+# Market — contrat GraphQL du service Catalog (endpoint POST /v1/graphql via le gateway).
+#
+# Lecture (Query) : publique, sans jeton. Un jeton envoyé doit être valide (sinon HTTP 401).
+# Écriture (Mutation) : rôles admin et catalog_manager. Sans jeton : erreur UNAUTHENTICATED ; mauvais rôle : FORBIDDEN (status 403).
+# Codes d'erreur métier dans extensions.code : BAD_INPUT, NOT_FOUND, ALREADY_ORDERED, SAGA_ABORTED, UNAVAILABLE, CONFLICT.
+# Prix en centimes.
+
+"Valeur JSON libre : les attributs d'un produit changent selon sa catégorie (c'est l'intérêt de MongoDB)."
+scalar JSON @specifiedBy(url: "https://ecma-international.org/wp-content/uploads/ECMA-404_2nd_edition_december_2017.pdf")
+
+type Query {
+  "Liste du catalogue. `search` utilise l'index texte français (nom, description). Les produits archivés ne sont visibles que de admin et catalog_manager."
+  products(search: String = null, category: String = null, includeArchived: Boolean! = false, limit: Int! = 100): [Product!]!
+
+  "Un produit, ou null s'il n'existe pas (ou s'il est archivé pour un visiteur)."
+  product(productId: Int!): Product
+
+  "Où trouver ce produit : sites qui en ont, du plus proche au plus éloigné quand lat et lon sont donnés."
+  availability(productId: Int!, lat: Float = null, lon: Float = null): [Location!]!
+
+  "Offres anti-gaspillage : stock proche de sa date limite, vendu moins cher, le plus proche en premier."
+  antiWasteOffers(lat: Float = null, lon: Float = null, radiusKm: Float = null, daysAhead: Int! = 5, limit: Int! = 30): [Offer!]!
+}
+
+type Mutation {
+  "Crée le produit et sa ligne de stock (saga : le produit est supprimé si le stock échoue, code SAGA_ABORTED)."
+  createProduct(input: ProductInput!): Product!
+  updateProduct(productId: Int!, patch: ProductPatch!): Product!
+  "Archive le produit (status = inactive). C'est ce qu'il faut faire pour un produit déjà commandé."
+  archiveProduct(productId: Int!): Product!
+  restoreProduct(productId: Int!): Product!
+  "Met le produit en promotion pendant `days` jours (5 à 70 %, 1 à 30 jours)."
+  applyMarkdown(productId: Int!, percent: Int!, days: Int! = 3): Product!
+  clearMarkdown(productId: Int!): Product!
+  "Applique les remises suggérées par le service Stock pour les lots à risque. `productIds` limite l'action à ces produits."
+  applySuggestedMarkdowns(daysAhead: Int! = 5, productIds: [Int!] = null): [AppliedMarkdown!]!
+  "Supprime le produit et sa ligne de stock. Refusé (ALREADY_ORDERED) s'il a déjà été commandé."
+  deleteProduct(productId: Int!): Boolean!
+}
+
+type Product {
+  productId: Int!
+  name: String!
+  description: String
+  category: String!
+  "Prix catalogue en centimes."
+  priceCents: Int!
+  "active ou inactive (archivé)."
+  status: String!
+  "Caractéristiques propres au produit (marque, Nutri-Score, allergènes, nutrition, conservation...)."
+  attributes: JSON!
+  discountPercent: Int
+  "Dernier jour de la remise (date ISO)."
+  discountUntil: String
+  "Prix à payer, remise comprise. C'est ce prix que le service Orders facture."
+  effectivePriceCents: Int!
+  "Unités disponibles. Calculé par un appel au service Stock, seulement si la requête demande ce champ."
+  available: Int
+}
+
+type Location {
+  warehouseId: Int!
+  name: String!
+  city: String
+  "warehouse ou store."
+  kind: String!
+  lat: Float
+  lon: Float
+  available: Int!
+  nextExpiry: String
+  distanceKm: Float
+}
+
+type Offer {
+  productId: Int!
+  name: String!
+  category: String!
+  store: String!
+  city: String
+  distanceKm: Float
+  available: Int!
+  expiresOn: String!
+  daysLeft: Int!
+  priceCents: Int!
+  offerPriceCents: Int!
+  discountPercent: Int!
+  imageUrl: String
+}
+
+type AppliedMarkdown {
+  productId: Int!
+  name: String!
+  percent: Int!
+  until: String!
+}
+
+input ProductInput {
+  name: String!
+  category: String!
+  priceCents: Int!
+  description: String = null
+  attributes: JSON = null
+  initialStock: Int! = 0
+}
+
+input ProductPatch {
+  name: String = null
+  category: String = null
+  priceCents: Int = null
+  description: String = null
+  attributes: JSON = null
+}

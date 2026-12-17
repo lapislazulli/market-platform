@@ -1,0 +1,547 @@
+openapi: 3.1.0
+info:
+  title: Market — Stock API
+  version: 1.0.0
+  description: |
+    Stock suivi par lot (quantité, site, date limite), sites géolocalisés, réservations FEFO (premier périmé, premier sorti)
+    pour la saga des commandes, et anti-gaspillage (lots à risque, don, transfert, radiation des lots périmés).
+servers:
+  - url: http://localhost:8000
+    description: API gateway
+security:
+  - bearerAuth: []
+tags:
+  - name: warehouses
+  - name: inventory
+  - name: lots
+  - name: anti-waste
+  - name: geolocation
+  - name: saga
+paths:
+  /v1/warehouses:
+    get:
+      tags: [warehouses]
+      summary: Sites et taux de remplissage
+      description: "Rôles : admin, analyst, logistics. Statut saturation_proche au-dessus de 90 %."
+      responses:
+        '200':
+          description: Sites
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  allOf:
+                    - $ref: '#/components/schemas/Site'
+                    - type: object
+                      required: [fill_pct, status]
+                      properties:
+                        fill_pct: { type: number }
+                        status: { type: string, enum: [normal, saturation_proche] }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [warehouses]
+      summary: Créer un magasin ou un entrepôt
+      description: "Rôles : admin, logistics."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, city, lat, lon, capacity]
+              properties:
+                name: { type: string, minLength: 3, maxLength: 80 }
+                city: { type: string, minLength: 2, maxLength: 80 }
+                lat: { type: number, minimum: -90, maximum: 90 }
+                lon: { type: number, minimum: -180, maximum: 180 }
+                capacity: { type: integer, exclusiveMinimum: 0, maximum: 1000000 }
+                kind: { type: string, enum: [warehouse, store], default: store }
+      responses:
+        '201':
+          description: Site créé
+          content: { application/json: { schema: { $ref: '#/components/schemas/Site' } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+  /v1/inventory:
+    get:
+      tags: [inventory]
+      summary: Stock de tous les produits
+      description: "Rôles : admin, analyst, logistics, catalog_manager, service_account. Les lots périmés ne comptent pas dans available."
+      responses:
+        '200':
+          description: Du moins disponible au plus disponible
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: '#/components/schemas/ProductStock' } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [inventory]
+      summary: Créer la ligne de stock d'un produit
+      description: "Appelé par le Catalogue à la création d'un produit. Rôles : admin, service_account. Site le moins rempli par défaut."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [product_id, on_hand]
+              properties:
+                product_id: { type: integer }
+                on_hand: { type: integer, minimum: 0 }
+                warehouse_id: { type: [integer, 'null'] }
+      responses:
+        '201':
+          description: Ligne créée
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [product_id, on_hand, warehouse_id]
+                properties:
+                  product_id: { type: integer }
+                  on_hand: { type: integer }
+                  warehouse_id: { type: integer }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+  /v1/inventory/at-risk:
+    get:
+      tags: [anti-waste]
+      summary: Lots qui risquent de rester invendus
+      description: |
+        Lots dont la date limite tombe dans `days` jours et dont la quantité dépasse les ventes prévues
+        (ventes par jour sur 14 jours x jours restants). Chaque lot porte une action suggérée :
+        donate (dernier jour), transfer (magasin proche presque vide, au moins 2 jours), markdown (remise de 15, 30 ou 50 %).
+        Avec lat et lon : distance de chaque lot et tri du plus proche au plus éloigné.
+      parameters:
+        - { name: days, in: query, required: false, schema: { type: integer, minimum: 0, maximum: 30, default: 5 } }
+        - { name: product_id, in: query, required: false, schema: { type: [integer, 'null'] } }
+        - { name: lat, in: query, required: false, schema: { type: [number, 'null'], minimum: -90, maximum: 90 } }
+        - { name: lon, in: query, required: false, schema: { type: [number, 'null'], minimum: -180, maximum: 180 } }
+        - { name: radius_km, in: query, required: false, schema: { type: [number, 'null'], exclusiveMinimum: 0 } }
+        - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 500, default: 100 } }
+      responses:
+        '200':
+          description: Lots à risque
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: '#/components/schemas/AtRiskLot' } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+  /v1/inventory/waste-summary:
+    get:
+      tags: [anti-waste]
+      summary: Unités périmées, données ou transférées
+      parameters:
+        - { name: days, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 365, default: 30 } }
+      responses:
+        '200':
+          description: Bilan sur la période
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [days, by_reason, top_products]
+                properties:
+                  days: { type: integer }
+                  by_reason:
+                    type: array
+                    items:
+                      type: object
+                      required: [reason, events, units]
+                      properties:
+                        reason: { $ref: '#/components/schemas/WasteReason' }
+                        events: { type: integer }
+                        units: { type: integer }
+                  top_products:
+                    type: array
+                    items:
+                      type: object
+                      required: [product_id, reason, units]
+                      properties:
+                        product_id: { type: integer }
+                        reason: { $ref: '#/components/schemas/WasteReason' }
+                        units: { type: integer }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+  /v1/inventory/lots:
+    get:
+      tags: [lots]
+      summary: Lister les lots
+      parameters:
+        - { name: product_id, in: query, required: false, schema: { type: [integer, 'null'] } }
+        - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 1000, default: 100 } }
+      responses:
+        '200':
+          description: Lots, date limite la plus proche en premier
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  required: [id, product_id, warehouse_id, store, qty, reserved, received_on, expires_on, days_left]
+                  properties:
+                    id: { type: integer }
+                    product_id: { type: integer }
+                    warehouse_id: { type: integer }
+                    store: { type: string }
+                    qty: { type: integer, minimum: 0 }
+                    reserved: { type: integer, minimum: 0 }
+                    received_on: { type: string, format: date }
+                    expires_on: { type: [string, 'null'], format: date }
+                    days_left: { type: [integer, 'null'] }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+    post:
+      tags: [lots]
+      summary: Recevoir un lot
+      description: "Rôles : admin, logistics, service_account. Refusé (422) si la date limite précède la date de réception."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [product_id, warehouse_id, qty]
+              properties:
+                product_id: { type: integer }
+                warehouse_id: { type: integer }
+                qty: { type: integer, exclusiveMinimum: 0, maximum: 100000 }
+                expires_on: { type: [string, 'null'], format: date, description: absent = produit non périssable }
+                received_on: { type: [string, 'null'], format: date, description: "par défaut : aujourd'hui" }
+      responses:
+        '201':
+          description: Lot reçu
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, product_id, warehouse_id, qty, received_on, expires_on]
+                properties:
+                  id: { type: integer }
+                  product_id: { type: integer }
+                  warehouse_id: { type: integer }
+                  qty: { type: integer }
+                  received_on: { type: string, format: date }
+                  expires_on: { type: [string, 'null'], format: date }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+  /v1/inventory/lots/expire:
+    post:
+      tags: [anti-waste]
+      summary: Radier les lots périmés
+      description: "Rôles : admin, logistics, service_account. À lancer une fois par jour."
+      responses:
+        '200':
+          description: Unités radiées
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [lots, units, details]
+                properties:
+                  lots: { type: integer }
+                  units: { type: integer }
+                  details:
+                    type: array
+                    items:
+                      type: object
+                      required: [lot_id, product_id, units]
+                      properties:
+                        lot_id: { type: integer }
+                        product_id: { type: integer }
+                        units: { type: integer }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /v1/inventory/lots/{lot_id}/action:
+    post:
+      tags: [anti-waste]
+      summary: Donner ou transférer des unités d'un lot
+      description: "Rôles : admin, logistics, service_account. Un transfert crée un lot au site de destination avec la même date limite."
+      parameters:
+        - { name: lot_id, in: path, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action, qty]
+              properties:
+                action: { type: string, enum: [donate, transfer] }
+                qty: { type: integer, exclusiveMinimum: 0 }
+                to_warehouse_id: { type: [integer, 'null'], description: obligatoire pour un transfert }
+      responses:
+        '200':
+          description: Action effectuée
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [lot_id, action, qty, new_lot_id]
+                properties:
+                  lot_id: { type: integer }
+                  action: { type: string, enum: [donate, transfer] }
+                  qty: { type: integer }
+                  new_lot_id: { type: [integer, 'null'] }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+  /v1/inventory/{product_id}:
+    get:
+      tags: [inventory]
+      summary: Stock d'un produit
+      parameters:
+        - { name: product_id, in: path, required: true, schema: { type: integer } }
+      responses:
+        '200':
+          description: Stock
+          content: { application/json: { schema: { $ref: '#/components/schemas/ProductStock' } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+    put:
+      tags: [inventory]
+      summary: Fixer la quantité totale
+      description: "Rôles : admin, logistics, service_account. Une hausse crée un lot sans date ; une baisse prend dans les lots qui expirent le plus tard."
+      parameters:
+        - { name: product_id, in: path, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [on_hand]
+              properties:
+                on_hand: { type: integer, minimum: 0 }
+      responses:
+        '200':
+          description: Quantité mise à jour
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [product_id, on_hand]
+                properties:
+                  product_id: { type: integer }
+                  on_hand: { type: integer }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+    delete:
+      tags: [inventory]
+      summary: Supprimer la ligne de stock
+      description: "Appelé par le Catalogue. Rôles : admin, service_account. Refusé (409) si du stock est réservé."
+      parameters:
+        - { name: product_id, in: path, required: true, schema: { type: integer } }
+      responses:
+        '200':
+          description: Supprimée
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [deleted]
+                properties:
+                  deleted: { type: integer }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+  /v1/inventory/{product_id}/locations:
+    get:
+      tags: [geolocation]
+      summary: Où trouver ce produit
+      description: Sites qui ont des unités non réservées et non périmées. Du plus proche au plus éloigné quand lat et lon sont donnés.
+      parameters:
+        - { name: product_id, in: path, required: true, schema: { type: integer } }
+        - { name: lat, in: query, required: false, schema: { type: [number, 'null'], minimum: -90, maximum: 90 } }
+        - { name: lon, in: query, required: false, schema: { type: [number, 'null'], minimum: -180, maximum: 180 } }
+        - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+      responses:
+        '200':
+          description: Sites
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  required: [warehouse_id, name, kind, city, lat, lon, available, next_expiry, distance_km]
+                  properties:
+                    warehouse_id: { type: integer }
+                    name: { type: string }
+                    kind: { type: string, enum: [warehouse, store] }
+                    city: { type: [string, 'null'] }
+                    lat: { type: [number, 'null'] }
+                    lon: { type: [number, 'null'] }
+                    available: { type: integer }
+                    next_expiry: { type: [string, 'null'], format: date }
+                    distance_km: { type: [number, 'null'] }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+  /v1/inventory/reserve:
+    post:
+      tags: [saga]
+      summary: Réserver (FEFO)
+      description: "Appelé par Orders. Rôles : admin, service_account. La même idempotency_key ne réserve qu'une fois."
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/MoveIn' } } }
+      responses:
+        '200':
+          description: Réservé (ou déjà appliqué)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, product_id]
+                properties:
+                  status: { type: string, enum: [reserved, already_applied] }
+                  product_id: { type: integer }
+                  qty: { type: integer }
+                  lots:
+                    type: array
+                    items:
+                      type: object
+                      required: [lot_id, qty]
+                      properties:
+                        lot_id: { type: integer }
+                        qty: { type: integer }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+  /v1/inventory/release:
+    post:
+      tags: [saga]
+      summary: Rendre une réservation (compensation)
+      description: "Appelé par Orders. Rend les unités aux lots d'où elles venaient. Idempotent."
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/MoveIn' } } }
+      responses:
+        '200':
+          description: Rendu (ou déjà appliqué)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, product_id]
+                properties:
+                  status: { type: string, enum: [released, already_applied] }
+                  product_id: { type: integer }
+                  qty: { type: integer }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+components:
+  securitySchemes:
+    bearerAuth: { type: http, scheme: bearer, bearerFormat: JWT }
+  schemas:
+    Site:
+      type: object
+      required: [id, name, kind, city, lat, lon, capacity, used]
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        kind: { type: string, enum: [warehouse, store] }
+        city: { type: [string, 'null'] }
+        lat: { type: [number, 'null'] }
+        lon: { type: [number, 'null'] }
+        capacity: { type: integer }
+        used: { type: integer }
+    ProductStock:
+      type: object
+      required: [product_id, on_hand, reserved, available, next_expiry, warehouse]
+      properties:
+        product_id: { type: integer }
+        on_hand: { type: integer, minimum: 0 }
+        reserved: { type: integer, minimum: 0 }
+        available: { type: integer, minimum: 0 }
+        next_expiry: { type: [string, 'null'], format: date }
+        warehouse: { type: string }
+    WasteReason:
+      type: string
+      enum: [expired, donated, transferred]
+    Suggestion:
+      type: object
+      required: [action]
+      properties:
+        action: { type: string, enum: [donate, transfer, markdown] }
+        percent: { type: integer, enum: [15, 30, 50] }
+        to_warehouse_id: { type: integer }
+        to_name: { type: string }
+        distance_km: { type: number }
+    AtRiskLot:
+      type: object
+      required: [lot_id, product_id, warehouse_id, store, city, lat, lon, available, expires_on, days_left, sales_per_day, surplus, distance_km, suggestion]
+      properties:
+        lot_id: { type: integer }
+        product_id: { type: integer }
+        warehouse_id: { type: integer }
+        store: { type: string }
+        city: { type: [string, 'null'] }
+        lat: { type: [number, 'null'] }
+        lon: { type: [number, 'null'] }
+        available: { type: integer }
+        expires_on: { type: string, format: date }
+        days_left: { type: integer }
+        sales_per_day: { type: number }
+        surplus: { type: number }
+        distance_km: { type: [number, 'null'] }
+        suggestion: { $ref: '#/components/schemas/Suggestion' }
+    MoveIn:
+      type: object
+      required: [product_id, qty, order_ref, idempotency_key]
+      properties:
+        product_id: { type: integer }
+        qty: { type: integer, exclusiveMinimum: 0, maximum: 1000 }
+        order_ref: { type: string, minLength: 2, maxLength: 40 }
+        idempotency_key: { type: string, minLength: 3, maxLength: 120 }
+    Error:
+      type: object
+      required: [detail]
+      properties:
+        detail: {}
+  responses:
+    Unauthorized:
+      description: Jeton absent, invalide ou expiré
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    Forbidden:
+      description: Rôle insuffisant
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    NotFound:
+      description: Produit, lot ou site inconnu
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    Conflict:
+      description: Stock insuffisant, capacité dépassée, stock réservé ou lot périmé
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    ValidationError:
+      description: Requête invalide
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }

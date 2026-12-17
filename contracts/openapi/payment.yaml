@@ -1,0 +1,101 @@
+openapi: 3.1.0
+info:
+  title: Market — Payment API
+  version: 1.0.0
+  description: |
+    Service interne d'encaissement, appelé uniquement par Orders (rôle service_account). Non publié par le gateway.
+    Règle : un montant supérieur à 200 € (20 000 centimes) est refusé (status = failed, failure_reason = amount_above_limit).
+    Idempotent : la même idempotency_key n'encaisse qu'une fois.
+servers:
+  - url: http://payment:8000
+    description: réseau interne docker
+security:
+  - bearerAuth: []
+tags:
+  - name: payments
+paths:
+  /v1/payments:
+    post:
+      tags: [payments]
+      summary: Encaisser une commande
+      description: "Rôles : admin, service_account."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [order_ref, amount_cents, idempotency_key]
+              properties:
+                order_ref: { type: string, minLength: 2, maxLength: 40 }
+                amount_cents: { type: integer, minimum: 0 }
+                idempotency_key: { type: string, minLength: 3, maxLength: 120 }
+      responses:
+        '201':
+          description: Paiement traité (captured ou failed). idempotent_replay = true si la demande avait déjà été reçue.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Payment'
+                  - type: object
+                    required: [idempotent_replay]
+                    properties:
+                      idempotent_replay: { type: boolean }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+  /v1/payments/{order_ref}:
+    get:
+      tags: [payments]
+      summary: Dernier paiement d'une commande
+      description: "Rôles : admin, service_account. La référence peut être donnée avec ou sans #."
+      parameters:
+        - { name: order_ref, in: path, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: Paiement
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Payment'
+                  - type: object
+                    required: [created_at]
+                    properties:
+                      created_at: { type: string, format: date-time }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+components:
+  securitySchemes:
+    bearerAuth: { type: http, scheme: bearer, bearerFormat: JWT }
+  schemas:
+    Payment:
+      type: object
+      required: [id, order_ref, amount_cents, status, failure_reason]
+      properties:
+        id: { type: integer }
+        order_ref: { type: string }
+        amount_cents: { type: integer, minimum: 0 }
+        status: { type: string, enum: [pending, authorized, captured, failed, refunded] }
+        failure_reason: { type: [string, 'null'] }
+    Error:
+      type: object
+      required: [detail]
+      properties:
+        detail: {}
+  responses:
+    Unauthorized:
+      description: Jeton absent, invalide ou expiré
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    Forbidden:
+      description: Rôle insuffisant
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    NotFound:
+      description: Aucun paiement pour cette commande
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    ValidationError:
+      description: Corps de requête invalide
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }

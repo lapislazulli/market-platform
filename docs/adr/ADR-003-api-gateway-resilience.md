@@ -44,4 +44,5 @@ reprise automatique après redémarrage. État exposé en métrique (`circuit_br
 * (−) Les révocations de rôle ne s'appliquent qu'au prochain renouvellement (jeton de 15 min).
 * (−) Orchestration centralisée dans Orders : plus simple à raisonner qu'une chorégraphie par événements, mais point
   de couplage. Les événements Kafka (Volet 4) compléteront le dispositif sans le remplacer.
-* Limites connues : connexions PostgreSQL ouvertes par requête (pas de pool) ; contrats OpenAPI générés depuis le code.
+* Contrats : `contracts/` (OpenAPI 3.1 et GraphQL) est la référence, le code est vérifié contre eux en CI (`docs/contracts.md`). Les premiers services avaient été écrits avant leurs contrats ; c'est corrigé.
+* Limite connue : connexions PostgreSQL sans pool dans les services autres qu'Orders.

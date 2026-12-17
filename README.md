@@ -4,7 +4,7 @@ Projet du Mastère Spécialisé Data & Generative AI Engineering. Plateforme pou
 temps réel Kafka et Spark, data lake Delta, supervision, et un module anti-gaspillage.
 
 Documentation : [architecture](docs/ARCHITECTURE.md) · [mesures de performance](docs/performance.md) · [déroulé de la démonstration](docs/DEMO.md) ·
-[ADR](docs/adr) · [fiches des services](docs/services) · [catalogue de données](docs/lake/data_catalog.md)
+[ADR](docs/adr) · [contrats d'API](docs/contracts.md) · [fiches des services](docs/services) · [catalogue de données](docs/lake/data_catalog.md)
 
 ## Démarrage
 
@@ -42,6 +42,7 @@ Comptes de démonstration : `admin@`, `catalog@`, `analyst@`, `logistics@`, `cus
 ## Organisation du dépôt
 
 ```
+contracts/         contrats OpenAPI 3.1 et GraphQL (référence des API)
 services/          auth, catalog, orders, stock, payment, dashboard (+ code commun)
 streaming/spark/   job Spark Structured Streaming (Kafka vers PostgreSQL)
 lakehouse/         pipeline du data lake, retour arrière, compaction

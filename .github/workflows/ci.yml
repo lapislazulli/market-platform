@@ -15,6 +15,10 @@ jobs:
         run: |
           pip install pytest
           cd services && python -m pytest stock/tests catalog/tests -q
+      - name: contracts (the code must match contracts/)
+        run: |
+          pip install -r services/requirements.txt -r tests/contract/requirements.txt
+          python -m pytest tests/contract/test_static.py -q
       - name: compose files are valid
         run: |
           cp .env.example .env

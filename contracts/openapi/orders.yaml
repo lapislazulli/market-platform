@@ -1,0 +1,185 @@
+openapi: 3.1.0
+info:
+  title: Market — Orders API
+  version: 1.0.0
+  description: |
+    Création et lecture des commandes. La création suit une saga : prix lus dans le Catalogue, commande écrite en une transaction,
+    réservation du stock, encaissement ; en cas d'échec le stock réservé est rendu.
+    Un client (rôle customer) ne commande que pour son propre e-mail et ne lit que ses commandes.
+    Erreurs au format commun {"detail": "...", "code": "..."}.
+servers:
+  - url: http://localhost:8000
+    description: API gateway
+security:
+  - bearerAuth: []
+tags:
+  - name: orders
+  - name: internal
+paths:
+  /v1/orders:
+    post:
+      tags: [orders]
+      summary: Créer une commande
+      description: |
+        Rôles : admin, service_account, customer (pour son propre e-mail).
+        L'en-tête Idempotency-Key rend la demande rejouable : la même clé renvoie la première commande (idempotent_replay = true).
+        Statut final : paid, payment_failed (stock rendu). Stock insuffisant : 409 ; service en panne : 503 (commande annulée, stock rendu).
+      parameters:
+        - name: idempotency-key
+          in: header
+          required: true
+          schema: { type: string, minLength: 3, maxLength: 120 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/OrderIn' }
+      responses:
+        '201':
+          description: Commande créée (ou rejouée)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Order' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+    get:
+      tags: [orders]
+      summary: Commandes récentes
+      description: "Rôles : admin, analyst, logistics, service_account (toutes) ; customer (les siennes)."
+      parameters:
+        - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 200, default: 20 } }
+      responses:
+        '200':
+          description: Commandes, de la plus récente à la plus ancienne
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: '#/components/schemas/OrderSummary' } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+  /v1/orders/by-product/{product_id}:
+    get:
+      tags: [internal]
+      summary: Ce produit a-t-il déjà été commandé ?
+      description: "Utilisé par le Catalogue avant une suppression. Rôles : admin, service_account."
+      parameters:
+        - { name: product_id, in: path, required: true, schema: { type: integer } }
+      responses:
+        '200':
+          description: Résultat
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [product_id, ordered, lines]
+                properties:
+                  product_id: { type: integer }
+                  ordered: { type: boolean }
+                  lines: { type: integer }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+  /v1/orders/{ref}:
+    get:
+      tags: [orders]
+      summary: Une commande et ses lignes
+      description: "La référence peut être donnée avec ou sans #. Un client reçoit 403 (not_your_order) sur la commande d'un autre."
+      parameters:
+        - { name: ref, in: path, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: Commande
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Order' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+components:
+  securitySchemes:
+    bearerAuth: { type: http, scheme: bearer, bearerFormat: JWT }
+  schemas:
+    LineIn:
+      type: object
+      required: [product_id, qty]
+      properties:
+        product_id: { type: integer }
+        qty: { type: integer, exclusiveMinimum: 0, maximum: 100 }
+    CustomerIn:
+      type: object
+      required: [email, full_name]
+      properties:
+        email: { type: string, pattern: '^[^@\s]+@[^@\s]+$', maxLength: 120 }
+        full_name: { type: string, minLength: 2, maxLength: 120 }
+    OrderIn:
+      type: object
+      required: [customer, lines]
+      properties:
+        customer: { $ref: '#/components/schemas/CustomerIn' }
+        lines: { type: array, minItems: 1, maxItems: 50, items: { $ref: '#/components/schemas/LineIn' } }
+    Status:
+      type: string
+      enum: [pending, paid, preparing, payment_failed, shipped, delivered, cancelled]
+    Line:
+      type: object
+      required: [product_id, qty, unit_cents]
+      properties:
+        product_id: { type: integer }
+        qty: { type: integer }
+        unit_cents: { type: integer, description: prix payé, remise comprise }
+    Payment:
+      type: object
+      description: présent seulement à la création
+      properties:
+        status: { type: [string, 'null'] }
+        reason: { type: [string, 'null'] }
+    Order:
+      type: object
+      required: [reference, status, total_cents, created_at, customer, lines]
+      properties:
+        reference: { type: string, examples: ['#48291'] }
+        status: { type: string }
+        total_cents: { type: integer }
+        created_at: { type: string, format: date-time }
+        customer: { type: string }
+        lines: { type: array, items: { $ref: '#/components/schemas/Line' } }
+        payment: { anyOf: [{ $ref: '#/components/schemas/Payment' }, { type: 'null' }] }
+        idempotent_replay: { type: [boolean, 'null'], description: présent seulement quand la clé a déjà été utilisée }
+    OrderSummary:
+      type: object
+      required: [reference, customer, total_cents, status, created_at]
+      properties:
+        reference: { type: string }
+        customer: { type: string }
+        total_cents: { type: integer }
+        status: { type: string }
+        created_at: { type: string, format: date-time }
+    Error:
+      type: object
+      required: [detail]
+      properties:
+        detail: {}
+        code: { type: string, examples: [order_not_found, not_your_order, stock_refused, dependency_unavailable] }
+  responses:
+    Unauthorized:
+      description: Jeton absent, invalide ou expiré
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    Forbidden:
+      description: Rôle insuffisant, ou commande d'un autre client
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    NotFound:
+      description: Commande inconnue
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    Conflict:
+      description: Stock insuffisant, commande annulée
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    ValidationError:
+      description: Requête invalide, produit inconnu ou archivé
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    Unavailable:
+      description: Un service appelé est indisponible (circuit breaker ouvert), commande annulée et stock rendu
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }

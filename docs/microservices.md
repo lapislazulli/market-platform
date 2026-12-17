@@ -101,7 +101,7 @@ Catalog ──▶ Orders  (« ce produit a-t-il déjà été commandé ? » avan
 ## 7. Limites connues
 
 * Connexions PostgreSQL ouvertes par requête, sans pool : suffisant pour la démonstration.
-* Contrats OpenAPI / GraphQL **générés depuis le code** (`docs/api/`) et non écrits avant : à signaler pour le « contract-first ».
+* Contrats : écrits après les premiers services, puis réécrits à la main et devenus la référence (`contracts/`, vérifiés en CI, voir `docs/contracts.md`).
 * JWT signé avec un secret partagé (HS256) ; en production, RS256 avec clé publique.
 * Un rôle retiré à un utilisateur ne prend effet qu'au prochain renouvellement du jeton (15 min).
 * Pas encore fait : traces OpenTelemetry, tableau de bord Grafana, tests automatisés et intégration continue.
