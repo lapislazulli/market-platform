@@ -215,17 +215,87 @@ function viewOrders() {
     </tbody></table></div><p class="sub">Lecture : admin, analyst, logistics. Création : admin, client (pour lui-même) ou compte de service.</p></div>`;
 }
 
+const ALL_CATEGORIES = ['Produits laitiers', 'Boulangerie', 'Charcuterie', 'Plats préparés', 'Surgelés', 'Boissons', 'Fruits et légumes',
+                        'Audio', 'Chaussures', 'Accessoires', 'Bagagerie', 'Wearable'];
+
 function viewCatalog() {
-  const c = S.data.catalog || [], canWrite = ['admin', 'catalog_manager'].includes(role());
-  const shapes = new Set(c.map(p => Object.keys(p.attributes || {}).sort().join(','))).size;
-  return `<div class="card"><h2>Produits <small>${c.length} produits · ${shapes} combinaisons d'attributs différentes (schéma souple MongoDB)</small></h2>
+  const all = S.data.catalog || [], canWrite = ['admin', 'catalog_manager'].includes(role());
+  const q = (S.cq || '').trim().toLowerCase();
+  const c = all.filter(p => (!q || p.name.toLowerCase().includes(q)) && (S.showArchived || p.status === 'active'));
+  const shapes = new Set(all.map(p => Object.keys(p.attributes || {}).sort().join(','))).size;
+  return `<div class="card"><h2>Produits <small>${c.length} affichés sur ${all.length} · ${shapes} combinaisons d'attributs (schéma souple MongoDB)</small>
+      ${canWrite ? '<button class="btn pri" data-act="newProd">+ Nouveau produit</button>' : ''}</h2>
+    <div class="row" style="margin-bottom:12px"><input type="search" id="cq" placeholder="Filtrer par nom" value="${esc(S.cq || '')}">
+      <label class="row" style="gap:6px;font-size:13px"><input type="checkbox" id="showArchived" ${S.showArchived ? 'checked' : ''}> Voir les archivés</label></div>
     ${canWrite ? '' : '<div class="note" style="margin-bottom:12px">Lecture seule : seuls admin et catalog_manager modifient le catalogue (sinon FORBIDDEN).</div>'}
     <div class="scroll"><table class="tbl"><thead><tr><th>#</th><th>Produit</th><th>Catégorie</th><th>Prix</th><th>Statut</th><th>Attributs</th>${canWrite ? '<th></th>' : ''}</tr></thead><tbody>
-    ${c.slice(0, 120).map(p => `<tr><td class="mono">${p.productId}</td><td>${esc(p.name)}</td><td>${esc(p.category)}</td><td class="mono">${price(p)}</td>
+    ${c.slice(0, 150).map(p => `<tr><td class="mono">${p.productId}</td><td>${esc(p.name)}</td><td>${esc(p.category)}</td><td class="mono">${price(p)}</td>
       <td>${p.status === 'active' ? '<span class="pill p-ok">actif</span>' : '<span class="pill p-grey">archivé</span>'}</td>
-      <td class="sub">${esc(Object.keys(p.attributes || {}).slice(0, 5).join(', '))}</td>
-      ${canWrite ? `<td>${p.discountPercent ? `<button class="btn sm" data-act="unmark" data-id="${p.productId}">Retirer remise</button>` : `<button class="btn sm" data-act="mark" data-id="${p.productId}">-30 % 3 j</button>`}</td>` : ''}</tr>`).join('')}
-    </tbody></table></div></div>`;
+      <td class="sub">${esc(Object.keys(p.attributes || {}).slice(0, 4).join(', '))}</td>
+      ${canWrite ? `<td><div class="row" style="gap:4px;flex-wrap:nowrap">
+        <button class="btn sm" data-act="editProd" data-id="${p.productId}">Modifier</button>
+        ${p.status === 'active' ? `<button class="btn sm" data-act="archive" data-id="${p.productId}">Archiver</button>`
+                                : `<button class="btn sm" data-act="restore" data-id="${p.productId}">Réactiver</button>`}
+        ${p.discountPercent ? `<button class="btn sm" data-act="unmark" data-id="${p.productId}">Sans remise</button>` : `<button class="btn sm" data-act="mark" data-id="${p.productId}">-30 %</button>`}
+        <button class="btn sm dng" data-act="delProd" data-id="${p.productId}" data-name="${esc(p.name)}">Supprimer</button></div></td>` : ''}</tr>`).join('')}
+    </tbody></table></div>
+    <p class="sub">Un produit déjà commandé ne se supprime pas : on l'archive (refus ALREADY_ORDERED du service Catalog).</p></div>`;
+}
+
+function viewProductForm() {
+  const f = S.modal; if (!f) return '';
+  const e = S.errors || {}, bad = k => e[k] ? 'aria-invalid="true"' : '';
+  const err = k => `<div class="e">${e[k] ? esc(e[k]) : ''}</div>`;
+  return `<div class="back" data-act="closeBg"><form class="modal" id="pform" novalidate role="dialog" aria-modal="true">
+    <h2>${f.id ? 'Modifier le produit #' + f.id : 'Nouveau produit'}</h2>
+    <div class="f"><label for="f-name">Nom *</label><input id="f-name" name="name" maxlength="80" value="${esc(f.name)}" ${bad('name')}>${err('name')}</div>
+    <div class="f2">
+      <div class="f"><label for="f-cat">Catégorie *</label><select id="f-cat" name="category" ${bad('category')}><option value="">Choisir…</option>
+        ${ALL_CATEGORIES.map(c => `<option ${f.category === c ? 'selected' : ''}>${c}</option>`).join('')}</select>${err('category')}</div>
+      <div class="f"><label for="f-price">Prix (€) *</label><input id="f-price" name="price" inputmode="decimal" placeholder="2,49" value="${esc(f.price)}" ${bad('price')}>${err('price')}</div>
+    </div>
+    <div class="f"><label for="f-desc">Description</label><input id="f-desc" name="description" maxlength="200" value="${esc(f.description)}"></div>
+    <div class="f"><label for="f-stock">${f.id ? 'Stock (géré par le service Stock, par lot)' : 'Stock initial *'}</label>
+      <input id="f-stock" name="stock" inputmode="numeric" value="${esc(f.stock)}" ${f.id ? 'disabled' : ''} ${bad('stock')}>${err('stock')}
+      ${f.id ? '' : '<div class="h">Crée aussi la ligne de stock (saga : le produit est annulé si le stock échoue).</div>'}</div>
+    <div class="f"><label for="f-attrs">Caractéristiques (JSON, propres à la catégorie)</label>
+      <textarea id="f-attrs" name="attributes" rows="4" ${bad('attributes')}>${esc(f.attributes)}</textarea>${err('attributes')}
+      <div class="h">Exemple : {"marque": "Danone", "quantite": "4 x 125 g", "refrigere": true}</div></div>
+    ${e.server ? `<div class="note" style="margin-bottom:10px">${esc(e.server)}</div>` : ''}
+    <div class="row space"><button type="button" class="btn" data-act="closeModal">Annuler</button>
+      <button class="btn pri" type="submit">${f.id ? 'Enregistrer' : 'Créer le produit'}</button></div>
+  </form></div>`;
+}
+
+function validateProduct(f) {
+  const e = {}, price = parseFloat(String(f.price).replace(',', '.'));
+  if (!f.name.trim()) e.name = 'Le nom est obligatoire.'; else if (f.name.trim().length < 3) e.name = '3 caractères minimum.';
+  if (!ALL_CATEGORIES.includes(f.category)) e.category = 'Choisissez une catégorie.';
+  if (!(price > 0) || !isFinite(price)) e.price = 'Entrez un prix supérieur à 0 (ex. 2,49).';
+  if (!f.id && !/^\d+$/.test(String(f.stock).trim())) e.stock = 'Entrez un nombre entier (0 ou plus).';
+  let attrs = {};
+  if (String(f.attributes).trim()) {
+    try { attrs = JSON.parse(f.attributes); if (attrs === null || typeof attrs !== 'object' || Array.isArray(attrs)) throw 0; }
+    catch (_) { e.attributes = 'JSON invalide : un objet entre accolades, par exemple {"marque": "Danone"}.'; }
+  }
+  return [e, Math.round(price * 100), attrs];
+}
+
+async function saveProduct(f) {
+  const [e, cents, attrs] = validateProduct(f); S.errors = e;
+  if (Object.keys(e).length) { render(); const el = $(`[name=${Object.keys(e)[0]}]`); if (el) el.focus(); return; }
+  try {
+    if (f.id) {
+      await gql('mutation($i: Int!, $p: ProductPatch!) { updateProduct(productId: $i, patch: $p) { productId } }',
+        { i: f.id, p: { name: f.name.trim(), category: f.category, priceCents: cents, description: f.description || null, attributes: attrs } });
+      toast('Produit modifié (updateProduct)');
+    } else {
+      const r = await gql('mutation($in: ProductInput!) { createProduct(input: $in) { productId } }',
+        { in: { name: f.name.trim(), category: f.category, priceCents: cents, description: f.description || null, attributes: attrs, initialStock: parseInt(f.stock, 10) } });
+      toast(`Produit #${r.createProduct.productId} créé avec sa ligne de stock (createProduct)`);
+    }
+    S.modal = null; S.errors = {}; go('catalog');
+  } catch (err) { S.errors = { server: err.message }; render(); }
 }
 
 function viewLogistics() {
@@ -310,6 +380,7 @@ function render() {
       <div class="who"><span class="live ${S.tab === 'overview' ? '' : 'off'}"><i></i>${S.tab === 'overview' ? 'En direct' : 'API'}</span>
       ${S.token ? `<span>${esc(S.email)} · <b>${esc(S.roles.join(', '))}</b></span><button class="btn sm" data-act="logout">Déconnexion</button>`
                 : '<button class="btn sm pri" data-act="openLogin">Connexion</button>'}</div></div>${body}</main></div>`;
+  if (S.modal) root.insertAdjacentHTML('beforeend', viewProductForm());
   if (S.tab === 'logistics') drawMap();
 }
 
@@ -348,6 +419,15 @@ async function checkout() {
 document.addEventListener('click', async ev => {
   const b = ev.target.closest('[data-act]'); if (!b) return;
   const a = b.dataset.act, id = b.dataset.id;
+  if (a === 'closeBg' && ev.target !== b) return;
+  if (a === 'newProd') { S.modal = { id: null, name: '', category: '', price: '', description: '', stock: '0', attributes: '' }; S.errors = {}; render(); return $('#f-name').focus(); }
+  if (a === 'editProd') {
+    const p = (S.data.catalog || []).find(x => x.productId == id);
+    S.modal = { id: p.productId, name: p.name, category: p.category, price: (p.priceCents / 100).toFixed(2).replace('.', ','),
+                description: p.description || '', stock: '', attributes: JSON.stringify(p.attributes || {}, null, 1) };
+    S.errors = {}; render(); return $('#f-name').focus();
+  }
+  if (a === 'closeModal' || a === 'closeBg') { S.modal = null; S.errors = {}; return render(); }
   if (a === 'toggleReg') { ev.preventDefault(); S.registering = !S.registering; return render(); }
   if (a === 'tab') return go(id);
   if (a === 'openLogin') { S.loginOpen = true; S.registering = false; return render(); }
@@ -362,6 +442,12 @@ document.addEventListener('click', async ev => {
   if (a === 'lyon') { S.pos = [45.764, 4.8357]; return go('shop'); }
   if (a === 'marseille') { S.pos = [43.2965, 5.3698]; return go('shop'); }
   try {
+    if (a === 'archive') { await gql('mutation($i: Int!) { archiveProduct(productId: $i) { productId } }', { i: +id }); toast('Produit archivé (status = inactive)'); }
+    if (a === 'restore') { await gql('mutation($i: Int!) { restoreProduct(productId: $i) { productId } }', { i: +id }); toast('Produit réactivé'); }
+    if (a === 'delProd') {
+      if (!confirm('Supprimer « ' + b.dataset.name + ' » ?')) return;
+      await gql('mutation($i: Int!) { deleteProduct(productId: $i) }', { i: +id }); toast('Produit supprimé, ligne de stock supprimée aussi');
+    }
     if (a === 'mark') { await gql('mutation($i: Int!) { applyMarkdown(productId: $i, percent: 30, days: 3) { productId } }', { i: +id }); toast('Remise de 30 % appliquée'); }
     if (a === 'unmark') { await gql('mutation($i: Int!) { clearMarkdown(productId: $i) { productId } }', { i: +id }); toast('Remise retirée'); }
     if (a === 'applyall') { const r = await gql('mutation { applySuggestedMarkdowns(daysAhead: 3) { productId percent } }'); toast(r.applySuggestedMarkdowns.length + ' remise(s) appliquée(s)'); }
@@ -370,16 +456,26 @@ document.addEventListener('click', async ev => {
       const { status, data } = await api('POST', `/v1/inventory/lots/${b.dataset.lot}/action`, body);
       toast(status === 200 ? (a === 'donate' ? `${body.qty} unités données` : `${body.qty} unités transférées`) : (data && data.detail) || 'Refusé (' + status + ')', status !== 200);
     }
-    if (['mark', 'unmark', 'applyall', 'donate', 'transfer'].includes(a)) return go(S.tab);
+    if (['mark', 'unmark', 'applyall', 'donate', 'transfer', 'archive', 'restore', 'delProd'].includes(a)) return go(S.tab);
   } catch (e) { toast(e.message, true); }
 });
 document.addEventListener('submit', ev => {
+  if (ev.target.id === 'pform') {
+    ev.preventDefault(); const d = new FormData(ev.target), f = S.modal;
+    Object.assign(f, { name: d.get('name') || '', category: d.get('category') || '', price: d.get('price') || '', description: d.get('description') || '',
+                       attributes: d.get('attributes') || '' });
+    if (!f.id) f.stock = d.get('stock') || '';
+    return saveProduct(f);
+  }
   if (ev.target.id !== 'loginform') return; ev.preventDefault();
   const f = new FormData(ev.target);
   (S.registering ? register : login)(f.get('email').trim(), f.get('password'));
 });
 let qTimer;
-document.addEventListener('input', ev => { if (ev.target.id === 'q') { S.q = ev.target.value; clearTimeout(qTimer); qTimer = setTimeout(() => go('shop'), 350); } });
-document.addEventListener('change', ev => { if (ev.target.id === 'cat') { S.cat = ev.target.value; go('shop'); } });
+document.addEventListener('input', ev => {
+  if (ev.target.id === 'cq') { S.cq = ev.target.value; const pos = ev.target.selectionStart; render(); const el = $('#cq'); el.focus(); el.setSelectionRange(pos, pos); return; } if (ev.target.id === 'q') { S.q = ev.target.value; clearTimeout(qTimer); qTimer = setTimeout(() => go('shop'), 350); } });
+document.addEventListener('keydown', ev => { if (ev.key === 'Escape' && S.modal) { S.modal = null; S.errors = {}; render(); } });
+document.addEventListener('change', ev => {
+  if (ev.target.id === 'showArchived') { S.showArchived = ev.target.checked; return render(); } if (ev.target.id === 'cat') { S.cat = ev.target.value; go('shop'); } });
 
 go(S.token && isStaff() ? 'overview' : 'shop');

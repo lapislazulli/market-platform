@@ -132,6 +132,11 @@ WEB_APP_QUERIES = [  # the queries the web app sends, they must be valid against
     "mutation($i: Int!) { applyMarkdown(productId: $i, percent: 30, days: 3) { productId } }",
     "mutation { applySuggestedMarkdowns(daysAhead: 3) { productId percent } }",
     "query($id: Int!) { product(productId: $id) { productId name effectivePriceCents status } }",   # used by the orders service
+    "mutation($in: ProductInput!) { createProduct(input: $in) { productId } }",
+    "mutation($i: Int!, $p: ProductPatch!) { updateProduct(productId: $i, patch: $p) { productId } }",
+    "mutation($i: Int!) { archiveProduct(productId: $i) { productId } }",
+    "mutation($i: Int!) { restoreProduct(productId: $i) { productId } }",
+    "mutation($i: Int!) { deleteProduct(productId: $i) }",
 ]
 
 
