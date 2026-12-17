@@ -11,7 +11,7 @@ python3 loaders/instacart_sample.py                                       # éch
 make lake                       # remplit le data lake
 ```
 
-Onglets à ouvrir : Grafana http://localhost:3000 (admin / admin, tableau « Market - platform health »), Prometheus http://localhost:9090,
+Onglets à ouvrir : **l'application http://localhost:8000/app/**, Grafana http://localhost:3000 (admin / admin, tableau « Market - platform health »), Prometheus http://localhost:9090,
 MinIO http://localhost:9001 (identifiants dans `.env`), Mongo Express http://localhost:8081, DBeaver connecté à PostgreSQL.
 Pour les pages Swagger : `make docs-up` (ports 8101 à 8106).
 
@@ -19,6 +19,11 @@ Pour les pages Swagger : `make docs-up` (ports 8101 à 8106).
 export G=http://localhost:8000
 ADMIN=$(make -s token EMAIL=admin@market.test); ANALYST=$(make -s token EMAIL=analyst@market.test)
 ```
+
+## 0. L'application (3 min)
+http://localhost:8000/app/ : boutique sans connexion (produits réels, recherche, offres anti-gaspi autour de Paris / Lyon / Marseille, « où le trouver »),
+inscription client et commande (prix remisé recalculé par le serveur), « Mes commandes ». Puis `analyst@market.test` : vue d'ensemble en direct (rafraîchie toutes les 5 s),
+carte des sites dans Logistique. Puis `logistics@market.test` : bouton « Donner » ou « Transférer » dans Anti-gaspillage.
 
 ## 1. Architecture et bases (3 min)
 * `docs/ARCHITECTURE.md` : 6 microservices, un gateway, une base par service.
@@ -41,6 +46,8 @@ curl -s -X POST $G/v1/graphql -H 'Content-Type: application/json' -d '{"query":"
 * `make scale-demo` : 3 copies d'Orders, une arrêtée pendant les requêtes, 0 échec.
 * Circuit breaker : `docker stop market-stock`, passer 4 commandes (rejet en 0,04 s à la 4e), `docker start market-stock`.
 * Grafana : le service arrêté passe à DOWN et l'alerte `ServiceDown` se déclenche en 2 à 5 s.
+* Jaeger http://localhost:16686 (service `orders`) : une commande traverse orders, catalog, stock et payment.
+* Base : `make replica` puis `make failover-demo` (copie promue en 0,3 s, aucune commande perdue).
 
 ## 4. Temps réel (5 min)
 ```bash
@@ -70,6 +77,6 @@ curl -s -X POST $G/v1/graphql -H 'Content-Type: application/json' -d '{"query":"
 ## Ce qu'il faut dire avec franchise
 * Les prix, durées de conservation, dates limites et quantités sont générés. Les produits (Open Food Facts), les commandes (Instacart) et les coordonnées des rues sont réels.
 * Le jeu Instacart est un échantillon de 2 988 clients, rejoué en temps accéléré (une journée en 6 minutes).
-* Pas de réplica PostgreSQL, pas de traces OpenTelemetry, pas d'interface web branchée aux API (la maquette du cours reste un exemple).
+* La bascule de la base est manuelle (pas de Patroni). Les photos produits n'apparaissent qu'une fois copiées (`python3 loaders/cache_images.py`).
 * La publication Kafka est « au mieux » (pas d'outbox), voir ADR-004.
 * L'image MinIO est une version Bitnami ancienne (l'image officielle n'est plus publiée).

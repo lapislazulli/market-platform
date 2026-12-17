@@ -17,6 +17,8 @@ make streaming           # topic Kafka et job Spark
 python3 loaders/load_stores.py && python3 loaders/load_openfoodfacts.py     # magasins et produits réels (environ 5 min)
 python3 loaders/instacart_sample.py   # échantillon des commandes Instacart (fichiers Kaggle dans ~/Downloads/archive-2, ou INSTACART_DIR)
 make lake                # data lake : raw, staging, curated, consumption
+make replica             # réplica PostgreSQL en lecture seule
+python3 loaders/cache_images.py   # photos produits (à relancer si le serveur d'Open Food Facts ne répond pas)
 ```
 
 Les commandes utiles : `make help`. Tests : `python3 tests/e2e/smoke.py` (plateforme démarrée), `python3 tests/e2e/concurrency.py`,
@@ -26,7 +28,9 @@ tests unitaires dans `services/*/tests`.
 
 | Service | URL |
 |---|---|
+| Application web | http://localhost:8000/app/ |
 | Gateway (API) | http://localhost:8000 |
+| Jaeger (traces) | http://localhost:16686 |
 | Grafana | http://localhost:3000 (admin / admin) |
 | Prometheus | http://localhost:9090 |
 | MinIO | http://localhost:9001 |
@@ -50,5 +54,5 @@ docs/              ADR, architecture, mesures, fiches
 ```
 
 ## Limites connues
-Pas de réplica PostgreSQL, pas de traces OpenTelemetry, pas d'interface web branchée aux API. Prix, durées de conservation et dates limites sont générés.
+Bascule de la base manuelle (la réplica existe). Prix, durées de conservation et dates limites sont générés.
 L'image MinIO utilisée est une version Bitnami ancienne. Voir `docs/DEMO.md` pour la liste complète.

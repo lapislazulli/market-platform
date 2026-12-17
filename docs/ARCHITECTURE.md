@@ -27,7 +27,8 @@ Chaque élément est marqué **construit et testé** ou **prévu**. Les décisio
                      PG analytics (kpi, alertes,   sources : PostgreSQL, API catalogue, Kafka, fichiers Instacart
                      retard du pipeline)
 
- Supervision : Prometheus (/metrics de chaque service, règles d'alerte) → Grafana (état des services, latence, erreurs, flux Spark)
+ Supervision : Prometheus (/metrics, règles d'alerte) → Grafana (état des services, latence, erreurs, flux Spark) · traces OpenTelemetry → Jaeger
+ Interface web : http://localhost:8000/app/ (servie par le gateway, appelle les mêmes API)
 ```
 
 ## Composants
@@ -45,8 +46,9 @@ Chaque élément est marqué **construit et testé** ou **prévu**. Les décisio
 | Job de streaming | KPIs par minute, alertes, indicateurs du flux | Spark 3.5 Structured Streaming | construit et testé |
 | Data lake | 4 zones + quarantaine, Delta, qualité, catalogue | Spark, Delta Lake 3.2, MinIO | construit et testé |
 | Prometheus, Grafana | métriques, règles d'alerte, tableau de bord | Prometheus, Grafana 13 | construit et testé |
-| Réplica PostgreSQL, traces OpenTelemetry | haute disponibilité de la base, traçage | | **prévu, non fait** |
-| Interface web branchée aux API | la maquette du cours reste un exemple | | **prévu, non fait** |
+| Réplica PostgreSQL | copie en lecture seule, réplication en continu, exercice de bascule | PostgreSQL 16 (hot standby) | construit et testé |
+| Traces | une commande = une trace à travers orders, catalog, stock, payment et la base | OpenTelemetry, Jaeger | construit et testé |
+| Interface web | boutique publique, compte client, 7 onglets équipe, carte des sites | HTML/JS servi par le gateway (`/app/`), Leaflet | construit et testé (28 vérifications navigateur) |
 
 ## Données
 * PostgreSQL : un serveur, un schéma et un rôle SQL par service (`orders`, `inventory`, `payments`, `auth`, `analytics`). Aucune clé étrangère entre services.
@@ -60,7 +62,7 @@ Mots de passe en bcrypt, secrets dans `.env`. Le catalogue se lit sans compte. L
 
 ## Résilience et mise à l'échelle
 Timeout, 2 nouvelles tentatives, circuit breaker, bulkhead avec attente courte, idempotence, saga avec compensation. Services sans état : `make scale-demo` en lance 3 copies derrière le gateway
-(requêtes réparties, une instance arrêtée sans échec). Kafka à 3 partitions, checkpoint Spark sur volume. Pas de réplica de base : c'est la limite de haute disponibilité à connaître.
+(requêtes réparties, une instance arrêtée sans échec). Kafka à 3 partitions, checkpoint Spark sur volume. Réplica PostgreSQL en lecture seule (`make replica`), à environ 200 ms du primaire. Exercice de bascule (`make failover-demo`) : la copie est promue en 0,3 s sans perte. La bascule reste manuelle (pas de Patroni) : c'est la limite à connaître.
 
 ## Démarrer
 Voir `README.md` et `docs/DEMO.md`.

@@ -89,3 +89,16 @@ Retour arrière (time-travel) : suppression des commandes payées par erreur (47
 
 Lots à risque (DLC dans 5 jours ou moins) : 362 avant les ventes, 222 après le rejeu de 437 commandes, car la vitesse de vente
 (14 derniers jours) alimente le calcul.
+
+## 9. Haute disponibilité de la base
+
+| Mesure | Valeur |
+|---|---|
+| Écriture sur le primaire visible sur la réplica (5 essais) | 189 à 216 ms |
+| Retard de rejeu annoncé par le primaire | 1 ms |
+| Écriture sur la réplica | refusée (`read-only transaction`) |
+| Bascule (`make failover-demo`, copie jetable) | réplica promue et en écriture 0,3 s après l'arrêt du primaire, 1 234 commandes sur 1 234 conservées |
+
+## 10. Traces
+
+Une commande (`POST /v1/orders`) donne une seule trace dans Jaeger : 35 spans, 4 services (orders, catalog, stock, payment), 16 requêtes SQL, 82 ms de bout en bout.
