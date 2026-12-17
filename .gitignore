@@ -44,3 +44,7 @@ Thumbs.db
 
 # Local database backups
 backups/
+
+# product photos cached from Open Food Facts (python3 loaders/cache_images.py)
+web/img/*.jpg
+web/img/index.json
