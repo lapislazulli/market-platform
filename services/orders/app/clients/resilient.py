@@ -55,8 +55,8 @@ class CircuitBreaker:
 
 class ResilientClient:
     def __init__(self, name: str, base_url: str, timeout: float = 2.0, retries: int = 2,
-                 max_concurrent: int = 10, fail_threshold: int = 3, reset_seconds: float = 15.0):
-        self.name, self.retries = name, retries
+                 max_concurrent: int = 10, fail_threshold: int = 3, reset_seconds: float = 15.0, queue_seconds: float = 2.0):
+        self.name, self.retries, self.queue_seconds = name, retries, queue_seconds
         self.breaker = CircuitBreaker(name, fail_threshold, reset_seconds)
         self._bulkhead = threading.BoundedSemaphore(max_concurrent)
         self._http = httpx.Client(base_url=base_url, timeout=timeout)
@@ -64,7 +64,7 @@ class ResilientClient:
     def request(self, method: str, path: str, *, token: str, json: dict | None = None) -> httpx.Response:
         """Returns the response for any status < 500 (4xx are business answers the caller handles).
         Raises Unavailable for network errors, timeouts, 5xx, open breaker or full bulkhead."""
-        if not self._bulkhead.acquire(blocking=False):
+        if not self._bulkhead.acquire(timeout=self.queue_seconds):   # wait briefly for a slot, then give up
             CALLS.labels(self.name, "rejected_bulkhead").inc()
             raise Unavailable(f"bulkhead full for '{self.name}'")
         try:

@@ -7,7 +7,7 @@ from app.clients.payment_client import PaymentClient
 from app.clients.resilient import ResilientClient
 from app.clients.stock_client import StockClient
 from app.core.config import Settings
-from app.core.database import connect
+from app.core.database import ping
 from app.core.observability import configure_logging, install
 from app.exceptions import handlers
 from app.repositories.orders_repository import OrdersRepository
@@ -29,7 +29,7 @@ def create_app(order_service: OrderService | None = None) -> FastAPI:
     configure_logging(settings.service_name)
     app = FastAPI(title="Market — Orders API", description="Order creation (saga) and read.", version="1.0.0")
     install(app, settings.service_name)                       # /health, /metrics, request metrics
-    app.state.checks["postgres"] = lambda: connect().close()
+    app.state.checks["postgres"] = ping
     handlers.register(app)                                    # common error format
     app.state.order_service = order_service or build_order_service(settings)
     app.include_router(orders.router)
