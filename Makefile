@@ -4,7 +4,7 @@
 include .env
 export
 
-.PHONY: help up down restart logs ps psql mongosh seed build token explain backup restore-test docs-up migrate load-data clean
+.PHONY: help up down restart logs ps psql mongosh seed build token explain backup restore-test docs-up migrate load-data topics streaming replay clean
 
 help: ## Show available targets
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | \
@@ -58,6 +58,18 @@ migrate: ## Apply the anti-waste / geolocation / customer-role migrations to an 
 load-data: ## Load real products (Open Food Facts) and store locations, with stock lots + best-before dates
 	python3 loaders/load_stores.py
 	python3 loaders/load_openfoodfacts.py
+
+topics: ## Create the kafka topic (3 partitions)
+	docker exec market-kafka /opt/kafka/bin/kafka-topics.sh --create --if-not-exists --topic orders.events --bootstrap-server localhost:9092 --partitions 3 --replication-factor 1
+
+streaming: ## Start kafka and the spark streaming job
+	docker compose up -d kafka
+	@sleep 8
+	$(MAKE) topics
+	docker compose --profile streaming up -d --build streaming
+
+replay: ## Replay one day of real Instacart orders (6 min) with a payment failure spike
+	python3 loaders/replay_instacart.py --minutes 6 --spike 8
 
 backup: ## Dump PostgreSQL + MongoDB into backups/<timestamp>/
 	./volet1-storage/scripts/backup.sh

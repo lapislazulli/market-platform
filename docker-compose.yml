@@ -34,6 +34,7 @@ services:
       INVENTORY_DB_PASSWORD: ${INVENTORY_DB_PASSWORD}
       PAYMENTS_DB_PASSWORD: ${PAYMENTS_DB_PASSWORD}
       AUTH_DB_PASSWORD: ${AUTH_DB_PASSWORD}
+      ANALYTICS_DB_PASSWORD: ${ANALYTICS_DB_PASSWORD}
     ports:
       - "5432:5432"
     volumes:
@@ -222,6 +223,19 @@ services:
       CATALOG_URL: http://catalog:8000
       STOCK_URL: http://stock:8000
       PAYMENT_URL: http://payment:8000
+      KAFKA_BOOTSTRAP: kafka:19092
+    depends_on: { postgres: { condition: service_healthy } }
+    healthcheck: *svc-health
+
+  dashboard:
+    build: { context: ./services, args: { SERVICE: dashboard } }
+    container_name: market-dashboard
+    restart: unless-stopped
+    environment:
+      <<: *svc-common
+      DB_USER: analytics_svc
+      DB_PASSWORD: ${ANALYTICS_DB_PASSWORD}
+      STOCK_URL: http://stock:8000
     depends_on: { postgres: { condition: service_healthy } }
     healthcheck: *svc-health
 
@@ -235,7 +249,28 @@ services:
       - ./infra/gateway/nginx.conf:/etc/nginx/nginx.conf:ro
     depends_on: [auth]
 
+  # spark structured streaming: kafka -> per-minute kpis + alerts. Start with: make streaming
+  streaming:
+    build: ./streaming/spark
+    container_name: market-streaming
+    profiles: ["streaming"]
+    restart: unless-stopped
+    environment:
+      KAFKA_BOOTSTRAP: kafka:19092
+      DB_HOST: postgres
+      DB_NAME: ${POSTGRES_DB}
+      DB_USER: analytics_svc
+      DB_PASSWORD: ${ANALYTICS_DB_PASSWORD}
+    volumes:
+      - spark-checkpoints:/checkpoints
+      - spark-ivy:/ivy
+    depends_on:
+      kafka: { condition: service_started }
+      postgres: { condition: service_healthy }
+
 volumes:
   pgdata:
   mongodata:
   minio-data:
+  spark-checkpoints:
+  spark-ivy:

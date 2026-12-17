@@ -35,7 +35,7 @@ class EventPublisher:
                      "customer_hash": hashlib.sha256(email.lower().encode()).hexdigest()[:12],
                      "ts": datetime.now(timezone.utc).isoformat()}
             self._producer.produce(self._topic, key=ref, value=json.dumps(event), callback=self._delivery)
-            self._producer.poll(0)
+            self._producer.poll(0.02)
         except Exception as exc:  # noqa: BLE001 - never break the order because of Kafka
             EVENTS_PUBLISHED.labels("error").inc()
             log.warning("could not publish order event for %s: %s", ref, exc)
