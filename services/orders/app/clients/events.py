@@ -2,6 +2,7 @@
 import hashlib
 import json
 import logging
+import os
 from datetime import datetime, timezone
 
 from prometheus_client import Counter
@@ -9,6 +10,11 @@ from prometheus_client import Counter
 from app.models.tables import OrderLine
 
 log = logging.getLogger("events")
+
+
+def pseudonym(email: str) -> str:
+    """Keyed hash of the e-mail: the same customer always gets the same code, but the code cannot be reversed without PII_KEY."""
+    return hashlib.sha256((os.environ.get("PII_KEY", "") + ":" + email.lower()).encode()).hexdigest()[:12]
 EVENTS_PUBLISHED = Counter("order_events_published_total", "Order events sent to Kafka", ["outcome"])
 
 
@@ -32,7 +38,7 @@ class EventPublisher:
                                            "acks": "all", "socket.timeout.ms": 3000, "message.timeout.ms": 8000})
             event = {"event_id": f"{ref}:{status}", "type": "order_completed", "order_ref": ref, "status": status,
                      "total_cents": total_cents, "lines": [{"product_id": l.product_id, "qty": l.qty} for l in lines],
-                     "customer_hash": hashlib.sha256(email.lower().encode()).hexdigest()[:12],
+                     "customer_hash": pseudonym(email),
                      "ts": datetime.now(timezone.utc).isoformat()}
             self._producer.produce(self._topic, key=ref, value=json.dumps(event), callback=self._delivery)
             self._producer.poll(0.02)
