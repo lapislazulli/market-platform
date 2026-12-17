@@ -1,0 +1,23 @@
+groups:
+  - name: market-services
+    rules:
+      - alert: ServiceDown
+        expr: up{job="market-services"} == 0
+        for: 0s
+        labels: { severity: critical }
+        annotations: { summary: "{{ $labels.service }} is down (status: degraded)" }
+      - alert: HighErrorRate
+        expr: sum by (service) (rate(http_requests_total{status=~"5.."}[1m])) / sum by (service) (rate(http_requests_total[1m])) > 0.05
+        for: 30s
+        labels: { severity: warning }
+        annotations: { summary: "{{ $labels.service }}: more than 5% of requests fail with a 5xx" }
+      - alert: CircuitBreakerOpen
+        expr: circuit_breaker_state == 2
+        for: 5s
+        labels: { severity: warning }
+        annotations: { summary: "{{ $labels.service }} stopped calling {{ $labels.target }} (circuit breaker open)" }
+      - alert: SlowRequests
+        expr: histogram_quantile(0.95, sum by (le, service) (rate(http_request_duration_seconds_bucket[1m]))) > 1
+        for: 30s
+        labels: { severity: warning }
+        annotations: { summary: "{{ $labels.service }}: 95% of requests take more than 1s" }
