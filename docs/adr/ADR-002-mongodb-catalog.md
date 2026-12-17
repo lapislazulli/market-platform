@@ -31,3 +31,8 @@ Le catalogue est surtout lu (fiches, recherche), modifié rarement, et son sché
   la création d'un produit crée aussi sa ligne de stock (saga, avec compensation).
 * (−) Cohérence entre deux moteurs assurée par le code, donc à tester (c'est le cas : scénarios saga vérifiés).
 * Plan B : si les besoins transactionnels du catalogue augmentent, migrer vers PostgreSQL `JSONB` sans changer l'API GraphQL.
+
+## Mise à jour
+Les catégories ont été étendues aux produits alimentaires (Produits laitiers, Boulangerie, Charcuterie, Plats préparés, Surgelés, Boissons, Fruits et légumes) avec 241 produits réels
+d'Open Food Facts. Ils présentent 31 combinaisons d'attributs différentes (Nutri-Score, labels, allergènes, nutrition, conservation), ce qui confirme le choix d'un schéma souple.
+Champs ajoutés : `discount_percent` et `discount_until` pour les remises anti-gaspillage (ADR-006).
