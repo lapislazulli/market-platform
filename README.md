@@ -4,7 +4,7 @@ Projet du Mastère Spécialisé Data & Generative AI Engineering. Plateforme pou
 temps réel Kafka et Spark, data lake Delta, supervision, et un module anti-gaspillage.
 
 Documentation : [architecture](docs/ARCHITECTURE.md) · [mesures de performance](docs/performance.md) · [déroulé de la démonstration](docs/DEMO.md) ·
-[dossier technique](docs/dossier/dossier-technique.pdf) · [ADR](docs/adr) · [contrats d'API](docs/contracts.md) · [fiches des services](docs/services) · [catalogue de données](docs/lake/data_catalog.md)
+[ADR](docs/adr) · [contrats d'API](docs/contracts.md) · [fiches des services](docs/services) · [catalogue de données](docs/lake/data_catalog.md)
 
 ## Démarrage
 
@@ -50,7 +50,3 @@ infra/gateway/     configuration NGINX
 tests/e2e/         tests de bout en bout et de concurrence
 docs/              ADR, architecture, mesures, fiches
 ```
-
-## Limites connues
-Bascule de la base manuelle (la réplica existe). Prix, durées de conservation et dates limites sont générés.
-L'image MinIO utilisée est une version Bitnami ancienne. Voir `docs/DEMO.md` pour la liste complète.
