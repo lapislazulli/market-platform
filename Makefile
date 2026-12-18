@@ -77,7 +77,7 @@ replay: ## Replay one day of real Instacart orders (6 min) with a payment failur
 
 lake: ## Run the data lake pipeline (raw, staging, curated, consumption) and write the catalog and quality report
 	docker compose up -d minio
-	docker compose --profile lake run --rm -T lake python pipeline.py all
+	docker compose --profile lake run --build --rm -T lake python pipeline.py all
 
 lake-demo: ## Quarantine demo, time-travel rollback and compaction measurement
 	docker compose --profile lake run --rm -T lake python pipeline.py quality-demo

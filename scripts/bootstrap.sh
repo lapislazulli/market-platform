@@ -24,7 +24,7 @@ set -a; . ./.env; set +a
 
 step "2/8 containers (build and start)"
 docker compose up -d --build || exit 1
-wait_healthy market-postgres market-mongodb market-minio market-auth market-stock market-payment market-catalog market-orders market-dashboard
+wait_healthy market-postgres market-mongodb market-minio market-auth market-stock market-payment market-catalog market-orders market-dashboard market-tracking
 
 step "3/8 demo data (postgres + mongodb, safe to run twice)"
 docker exec -i market-postgres psql -q -v ON_ERROR_STOP=1 -U "$POSTGRES_SUPERUSER" -d "$POSTGRES_DB" < volet1-storage/postgres/scripts/seed.sql || exit 1
@@ -53,7 +53,7 @@ else warn "Instacart CSVs not found (download them from Kaggle into ~/Downloads/
 
 step "7/8 data lake (raw -> staging -> curated -> consumption)"
 if [ -f data/instacart_sample/orders.csv ]; then
-  docker compose --profile lake run --rm -T lake python pipeline.py all 2>&1 | tr '\r' '\n' | grep -E "^== |rows|integration|catalogued|^done|Error|Traceback" | tail -40
+  docker compose --profile lake run --build --rm -T lake python pipeline.py all 2>  docker compose --profile lake run --rm -T lake python pipeline.py all 2>&11 | tr '\r' '\n' | grep -E "^== |rows|integration|catalogued|^done|Error|Traceback" | tail -40
 else warn "skipped (needs the Instacart sample)"; fi
 
 step "8/8 checks"
