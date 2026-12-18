@@ -291,7 +291,7 @@ Une commande produit une trace unique à travers Orders, Catalog, Stock, Payment
 | Élément | Choix |
 |---|---|
 | Orchestration | Docker Compose (`docker-compose.yml`, surcharge dev `docker-compose.dev.yml` qui publie les ports 8101 à 8107) |
-| Démarrage | `make all` (`scripts/bootstrap.sh`, ≈ 7 min, 39/39 vérifications, relançable sans doublon) |
+| Démarrage | `make all` (`scripts/bootstrap.sh`, ≈ 15 min la première fois, vérifications finales automatiques, relançable sans doublon) |
 | Images services | `services/Dockerfile` paramétré par `SERVICE`, `services/orders/Dockerfile` à part |
 | Images Spark | `python:3.12-slim` + JRE 21 + `pyspark 3.5.3` + `delta-spark 3.2.1` |
 | Données persistantes | volumes `pgdata`, `pgreplica`, `mongodata`, `minio-data`, `spark-checkpoints`, `spark-ivy` |

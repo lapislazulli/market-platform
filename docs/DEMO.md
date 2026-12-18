@@ -3,7 +3,7 @@
 ## Avant de commencer (une seule fois)
 
 ```bash
-make all          # tout, depuis un clone neuf (environ 7 min) ; peut être relancé sans risque
+make all          # tout, depuis un clone neuf (environ 15 min la première fois) ; peut être relancé sans risque
 make docs-up      # facultatif : pages Swagger et GraphiQL sur les ports 8101 à 8106
 python3 loaders/cache_images.py   # photos produits, si le serveur d'Open Food Facts répond
 ```

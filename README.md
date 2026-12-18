@@ -16,7 +16,7 @@ make all
 
 Une seule commande, depuis un clone neuf : crée le `.env` à partir de `.env.example`, construit et démarre les conteneurs, charge les données de démonstration,
 crée les topics Kafka, démarre le job Spark et la réplica PostgreSQL, charge les magasins (API Adresse) et les produits réels (Open Food Facts), prépare l'échantillon
-Instacart, remplit le data lake, puis vérifie le tout. Environ 7 minutes, et elle peut être relancée sans rien dupliquer (testé depuis un clone vide).
+Instacart, remplit le data lake, puis vérifie le tout. Environ 15 minutes la première fois (construction des images), quelques minutes ensuite, et elle peut être relancée sans rien dupliquer (testé depuis un clone vide).
 Ensuite : `make replay` pour faire passer une journée de commandes réelles dans Kafka et Spark.
 
 Les commandes utiles : `make help`. Tests : `make contract-test`, `python3 tests/e2e/smoke.py`, `python3 tests/e2e/events.py` (événements Kafka, 5 min), `python3 tests/e2e/concurrency.py`, tests unitaires dans `services/*/tests`.
