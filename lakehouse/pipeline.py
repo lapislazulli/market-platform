@@ -145,7 +145,9 @@ RULES = {
                  ("sugars_plausible", F.col("sugars_100g").isNull() | F.col("sugars_100g").between(0, 100)),
                  ("nutriscore_a_to_e", F.col("nutriscore").isNull() | F.col("nutriscore").isin("A", "B", "C", "D", "E"))], ["product_id"]),
     "events": ([("event_id_not_null", F.col("event_id").isNotNull()), ("status_known", F.col("status").isin("paid", "payment_failed", "cancelled")),
-                ("total_not_negative", F.col("total_cents") >= 0), ("ts_not_null", F.col("ts").isNotNull())], ["event_id"]),
+                ("total_not_negative", F.col("total_cents") >= 0), ("ts_not_null", F.col("ts").isNotNull()),
+                # same keyed pseudonym as the postgres side; events from before the keyed hash (plain sha-256 of the e-mail) fail it
+                ("pseudonym_matches_orders", F.col("customer_hash") == F.col("_expected_key"))], ["event_id"]),
     "click_events": ([("event_id_not_null", F.col("event_id").isNotNull()), ("type_known", F.col("type").isin(CLICK_TYPES)),
                       ("session_id_8_64_chars", F.length("session_id").between(8, 64)), ("qty_1_100", F.col("qty").isNull() | F.col("qty").between(1, 100)),
                       ("product_event_has_product", ~F.col("type").isin("product_view", "add_to_cart", "remove_from_cart") | F.col("product_id").isNotNull()),
@@ -182,7 +184,14 @@ def apply_rules(name, df, rules, key):
 def curate():
     print("== curated")
     for name, (rules, key) in RULES.items():
-        total, good, bad, report = apply_rules(name, read_delta(spark, "staging", name), rules, key)
+        df = read_delta(spark, "staging", name)
+        if name == "events":   # the expected pseudonym of each event, from the order and its customer in postgres
+            keys = (read_delta(spark, "staging", "orders").select(F.col("reference").alias("order_ref"), "customer_id")
+                    .join(read_delta(spark, "staging", "customers").select(F.col("id").alias("customer_id"), F.col("customer_key").alias("_expected_key")), "customer_id")
+                    .select("order_ref", "_expected_key").dropDuplicates(["order_ref"]))
+            df = df.join(keys, "order_ref", "left")
+        total, good, bad, report = apply_rules(name, df, rules, key)
+        good = good.drop("_expected_key")
         write_delta(good, "curated", name)
         write_delta(bad, "quarantine", name)
         n_bad = bad.count()

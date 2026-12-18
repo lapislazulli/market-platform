@@ -32,7 +32,8 @@ contrôler la qualité et protéger les données personnelles.
 
 ## Conséquences
 * (+) Retour arrière démontré (476 → 74 → 476 lignes), compaction mesurée (80 fichiers → 1, requête x2,1).
-* (+) Les données réelles passent toutes les règles (0 ligne en quarantaine) ; `pipeline.py quality-demo` injecte 5 lignes fausses pour montrer le mécanisme.
+* (+) Les données réelles passent les règles, sauf 443 anciens événements de commande publiés avant le pseudonyme à clé (SHA-256 simple de l'e-mail) :
+  la règle `pseudonym_matches_orders` les met en quarantaine au lieu de les servir. `pipeline.py quality-demo` injecte 5 lignes fausses pour montrer le mécanisme.
 * (−) Image MinIO ancienne et sans mise à jour : à remplacer par un service S3 maintenu en production.
 * (−) Catalogue et qualité sont du code maison, pas un outil dédié (DataHub, Great Expectations).
 * (−) Le jeu de données Instacart est un échantillon de 2 988 clients (50 053 commandes), pas les 3,4 millions de commandes, pour tenir sur un portable.

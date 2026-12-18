@@ -50,7 +50,7 @@ Chaque élément est marqué **construit et testé** ou **prévu**. Les décisio
 | Prometheus, Grafana | métriques, règles d'alerte, tableau de bord | Prometheus, Grafana 13 | construit et testé |
 | Réplica PostgreSQL | copie en lecture seule, réplication en continu, exercice de bascule | PostgreSQL 16 (hot standby) | construit et testé |
 | Traces | une commande = une trace à travers orders, catalog, stock, payment et la base | OpenTelemetry, Jaeger | construit et testé |
-| Interface web | boutique publique, compte client, 7 onglets équipe, carte des sites | HTML/JS servi par le gateway (`/app/`), Leaflet | construit et testé (28 vérifications navigateur) |
+| Interface web | boutique publique, compte client, 7 onglets équipe, carte des sites | HTML/JS servi par le gateway (`/app/`), Leaflet | construit et testé (31 vérifications navigateur) |
 
 ## Données
 * PostgreSQL : un serveur, un schéma et un rôle SQL par service (`orders`, `inventory`, `payments`, `auth`, `analytics`). Aucune clé étrangère entre services.
