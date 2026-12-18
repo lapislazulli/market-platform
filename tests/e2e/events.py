@@ -89,7 +89,8 @@ def main():
     check("a low_stock alert appears in the dashboard (4 units left, threshold 15)", al)
     admin.graphql("mutation($i: Int!) { archiveProduct(productId: $i) { productId } }", {"i": pid})
     print("\n== Delivery status -> deliveries.events")
-    _, paid = logistics.call("GET", "/v1/orders?status=paid&limit=1")
+    _, recent = logistics.call("GET", "/v1/orders?limit=100")
+    paid = [o for o in recent if o["status"] == "paid"][:1]   # the list has no status filter: pick a paid order here
     if not paid:
         check("a paid order to deliver exists", False, "no paid order")
     else:
