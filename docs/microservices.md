@@ -6,7 +6,7 @@ vérifié. Les décisions détaillées sont dans [ADR-003](adr/ADR-003-api-gatew
 ## Fiches détaillées par service
 
 [Gateway](services/gateway.md) · [Auth](services/auth.md) · [Catalog](services/catalog.md) ·
-[Orders](services/orders.md) · [Stock](services/stock.md) · [Payment](services/payment.md)
+[Orders](services/orders.md) · [Stock](services/stock.md) · [Payment](services/payment.md) · [Dashboard](services/dashboard.md) · [Tracking](services/tracking.md) · rôles et droits : [security.md](security.md)
 
 ## 1. Les services
 
@@ -14,10 +14,12 @@ vérifié. Les décisions détaillées sont dans [ADR-003](adr/ADR-003-api-gatew
 |---|---|---|---|
 | **Gateway** | point d'entrée unique | proxy HTTP (NGINX) | aucune |
 | **Auth** | connexion, JWT, gestion des utilisateurs et des rôles | REST `/v1/auth`, `/v1/admin` | PostgreSQL, schéma `auth` |
-| **Catalog** | produits, prix, caractéristiques | **GraphQL** `/v1/graphql` | MongoDB, collection `catalog` |
-| **Orders** | création et lecture des commandes, orchestration de la saga | REST `/v1/orders` | PostgreSQL, schéma `orders` |
+| **Catalog** | produits, prix, caractéristiques, remises (lecture publique) | **GraphQL** `/v1/graphql` | MongoDB, collection `catalog` |
+| **Orders** | création et lecture des commandes, saga, étapes de livraison | REST `/v1/orders` | PostgreSQL, schéma `orders` |
 | **Stock** | quantités, réservations, entrepôts | REST `/v1/inventory`, `/v1/warehouses` | PostgreSQL, schéma `inventory` |
 | **Payment** | encaissement, refus au-delà de 200 € | REST (interne, non exposé) | PostgreSQL, schéma `payments` |
+| **Dashboard** | chiffres de la vue d'ensemble (résultats de Spark, stock) | REST `/v1/dashboard` | PostgreSQL, schéma `analytics` |
+| **Tracking** | parcours des visiteurs sur le site, envoyé à Kafka | REST `/v1/events` (public) | aucune (topic `clicks.events`) |
 
 Chaque service possède ses données : il se connecte avec **son propre rôle SQL** (ou utilisateur MongoDB)
 et ne peut pas lire les tables d'un autre. Pour obtenir une donnée d'un autre service, il appelle son **API**.
@@ -47,7 +49,10 @@ Client ──▶ Gateway (JWT valide ? sinon 401, débit limité)
               │     ├─▶ Catalog   (prix et statut du produit, via GraphQL)
               │     ├─▶ Stock     (réserver / rendre)
               │     └─▶ Payment   (encaisser)
-              └─▶ Stock     ──▶ PostgreSQL (inventory)
+              ├─▶ Stock     ──▶ PostgreSQL (inventory)
+              ├─▶ Dashboard ──▶ PostgreSQL (analytics), Stock
+              └─▶ Tracking  ──▶ Kafka (clicks.events)
+Orders ──▶ Kafka (orders.events, deliveries.events) · Stock ──▶ Kafka (stock.events)
 
 Catalog ──▶ Stock   (créer / supprimer la ligne de stock, champ `available`)
 Catalog ──▶ Orders  (« ce produit a-t-il déjà été commandé ? » avant suppression)
@@ -64,7 +69,7 @@ Catalog ──▶ Orders  (« ce produit a-t-il déjà été commandé ? » avan
   nouvel essai après 15 s) et **bulkhead** (10 appels simultanés maximum par service appelé).
 * **Authentification et autorisation séparées** : la passerelle répond **401** (jeton absent, invalide ou expiré),
   chaque service répond **403** (rôle insuffisant). Chaque refus est écrit dans les logs.
-* **RBAC** : 5 rôles (`admin`, `catalog_manager`, `analyst`, `logistics`, `service_account`), contrôle réutilisable
+* **RBAC** : 6 rôles (`admin`, `catalog_manager`, `analyst`, `logistics`, `service_account`, `customer`), contrôle réutilisable
   `require_roles(...)`. Les appels entre services utilisent un jeton court du rôle limité `service_account`.
 * **Versionnement** : toutes les routes commencent par `/v1`.
 * **Règles métier entre services** : un produit déjà commandé est **archivé, jamais supprimé** ; créer un produit
@@ -77,7 +82,7 @@ Catalog ──▶ Orders  (« ce produit a-t-il déjà été commandé ? » avan
 * **NGINX plutôt que Kong ou Traefik** : configuration courte et lisible, suffisante ici. Contrepartie : moins de plugins.
 * **FastAPI** : productif, validation des entrées intégrée, documentation OpenAPI générée automatiquement.
 * **Saga orchestrée plutôt que chorégraphiée par événements** : plus simple à raisonner et à démontrer. Les événements
-  Kafka du Volet 4 viendront la compléter, pas la remplacer.
+  Kafka du Volet 4 la complètent, sans la remplacer.
 
 ## 6. Ce qui a été vérifié
 
@@ -100,8 +105,7 @@ Catalog ──▶ Orders  (« ce produit a-t-il déjà été commandé ? » avan
 
 ## 7. Limites connues
 
-* Connexions PostgreSQL ouvertes par requête, sans pool : suffisant pour la démonstration.
+* Connexions PostgreSQL ouvertes par requête, sans pool, sauf dans Orders (pool `psycopg_pool`, débit x2,5) : suffisant pour les autres services.
 * Contrats : écrits après les premiers services, puis réécrits à la main et devenus la référence (`contracts/`, vérifiés en CI, voir `docs/contracts.md`).
 * JWT signé avec un secret partagé (HS256) ; en production, RS256 avec clé publique.
 * Un rôle retiré à un utilisateur ne prend effet qu'au prochain renouvellement du jeton (15 min).
-* Pas encore fait : traces OpenTelemetry, tableau de bord Grafana, tests automatisés et intégration continue.

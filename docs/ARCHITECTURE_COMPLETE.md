@@ -268,7 +268,7 @@ OpenAPI 3.1 pour auth, orders, stock, payment, dashboard, tracking ; `catalog.gr
 ## 7. Couche 5 : consommateurs et observabilité
 
 ### 7.1 Interface web (`/app/`)
-Boutique publique, compte client, 7 onglets équipe (vue d'ensemble, commandes, catalogue, logistique, observabilité, etc.), carte des sites (Leaflet). Servie par le gateway, appelle les mêmes API que tous les clients. 28 vérifications navigateur.
+Boutique publique, compte client, 7 onglets équipe (vue d'ensemble, commandes, catalogue, logistique, observabilité, etc.), carte des sites (Leaflet). Servie par le gateway, appelle les mêmes API que tous les clients. 31 vérifications navigateur.
 
 ### 7.2 Observabilité
 
@@ -379,7 +379,7 @@ Ports : gateway 8000, Postgres 5432, réplica 5433, MongoDB 27017, Kafka 9092, K
 
 ### 12.1 Limites connues **[Limite]**
 - Bascule PostgreSQL manuelle (réplica présente, pas de Patroni).
-- Quatre services en un fichier `main.py` ; seul Orders suit le découpage en couches.
+- Six services en un fichier `main.py` (auth, catalog, stock, payment, dashboard, tracking) ; seul Orders suit le découpage en couches.
 - Tests unitaires limités à Orders, règles de Stock et calcul des prix ; le reste passe par l'e2e.
 - Images `latest` (Grafana, Prometheus, Kafka UI) et MinIO d'un dépôt Bitnami « legacy » : à épingler.
 - Docker Compose sur un seul hôte : pas de haute disponibilité réelle de Kafka (un broker).

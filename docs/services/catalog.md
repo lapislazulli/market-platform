@@ -67,7 +67,7 @@ Contrat : `contracts/catalog.graphql` (vérifié par `make contract-test`).
 
 ## Limites
 
-* Le contrat GraphQL est généré depuis le code (non écrit avant).
+* Le contrat GraphQL (`contracts/catalog.graphql`) a d'abord été généré depuis le code ; il a été réécrit à la main et la CI vérifie que le code le respecte.
 * Les opérations bloquantes (MongoDB, appels HTTP) sont exécutées dans un pool de threads.
 
 ## Mises à jour : lecture publique, remises, offres anti-gaspillage

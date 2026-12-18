@@ -68,7 +68,7 @@ SQL (preuve de la saga) : `SELECT kind, qty FROM inventory.stock_moves WHERE ord
 ## Limites
 
 * `used` est mis à jour par le service à chaque changement de `on_hand` ; il n'est pas recalculé depuis les produits.
-* Les entrepôts sont une table de référence ; un produit appartient à un seul entrepôt.
+* Les entrepôts sont une table de référence. La ligne de stock d'un produit a un site principal ; ses lots peuvent être dans plusieurs sites (voir plus bas).
 
 ## Mises à jour : lots, FEFO, géolocalisation, anti-gaspillage
 Le stock est suivi par lot (quantité, entrepôt ou magasin, date limite). `stock` garde le total par produit.

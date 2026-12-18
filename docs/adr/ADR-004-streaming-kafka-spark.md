@@ -21,7 +21,7 @@ Le traitement doit reprendre après une panne sans perdre ni compter deux fois u
 * Le résultat est écrit dans PostgreSQL (`analytics.kpi_minute`) par **upsert sur la fenêtre** : rejouer un batch donne le même tableau.
   Livraison au moins une fois + écriture idempotente = comptage exact une seule fois (« effectively-once »).
 * Le **checkpoint** est sur un volume Docker : après un arrêt, Spark repart à l'offset qu'il avait atteint.
-* Deux alertes : `payment_failures` (au moins 5 paiements refusés et 10 % des commandes de la minute) et `order_spike` (150 commandes par minute).
+* Alertes sur les commandes : `payment_failures` (au moins 5 paiements refusés et 10 % des commandes de la minute) et `order_spike` (150 commandes par minute).
 * Trois autres topics, 3 partitions chacun :
   * `clicks.events` (clé = session), publié par le service Tracking à partir du site : pages vues, produits vus, recherches, ajouts et retraits du panier, validation.
     L'heure de l'événement est l'heure de réception, pas celle du navigateur : une horloge fausse ne peut pas avancer le watermark.

@@ -16,7 +16,7 @@ utilisateurs et les rôles (RBAC).
 | Table | Contenu |
 |---|---|
 | `users` | email, `password_hash` (bcrypt), `is_active` |
-| `roles` | les 5 rôles |
+| `roles` | les 6 rôles |
 | `user_roles` | association utilisateur ↔ rôle (un utilisateur peut avoir plusieurs rôles) |
 | `access_log` | tentatives de connexion (200 / 401) |
 
@@ -27,25 +27,27 @@ Les « utilisateurs » (équipe Market) n'ont **aucun lien** avec les « clients
 | Méthode et route | Rôle requis | Description |
 |---|---|---|
 | `POST /v1/auth/login` | public | email + mot de passe → jeton d'accès (15 min) + jeton de renouvellement |
+| `POST /v1/auth/register` | public (30 par minute et par IP) | inscription client : donne seulement le rôle `customer` |
 | `POST /v1/auth/refresh` | public (jeton de renouvellement) | nouveau jeton d'accès ; les rôles sont relus en base |
 | `GET /v1/auth/me` | tout jeton valide | identité et rôles de l'appelant |
 | `GET /v1/auth/verify` | — (interne) | utilisé par le gateway ; renvoie 200 ou 401 |
+| `GET /v1/auth/accounts/{account_id}` | `admin`, `service_account` (interne) | e-mail d'un compte, pour Orders (le jeton n'en contient pas) |
 | `GET /v1/admin/users` | `admin` | liste des utilisateurs et de leurs rôles |
 | `POST /v1/admin/users` | `admin` | créer un utilisateur (mot de passe ≥ 8 caractères) |
 | `POST /v1/admin/roles` | `admin` | attribuer un rôle à un utilisateur |
 
-## Les 5 rôles
+## Les 6 rôles
 
-`admin` · `catalog_manager` · `analyst` · `logistics` · `service_account` (jeton court entre services, sans connexion à l'écran).
+`admin` · `catalog_manager` · `analyst` · `logistics` · `service_account` (jeton court entre services, sans connexion à l'écran) · `customer` (client du site, inscription libre). Matrice complète : [docs/security.md](../security.md).
 
 ## Le jeton JWT
 
-Contient `sub` (email), `roles`, `typ` (`access` ou `refresh`), `iat`, `exp`. Signé en HS256 avec `JWT_SECRET`.
-Il est signé mais **lisible** : on n'y met aucune donnée sensible.
+Contient `sub` (identifiant du compte, **pas l'e-mail**), `roles`, `typ` (`access` ou `refresh`), `iat`, `exp`. Signé en HS256 avec `JWT_SECRET`.
+Il est signé mais **lisible** : on n'y met aucune donnée sensible. Orders retrouve l'e-mail d'un client par `GET /v1/auth/accounts/{account_id}` (mis en cache 5 minutes).
 
 ## Initialisation (au démarrage)
 
-Le service crée les 5 rôles et 4 comptes de démonstration (`admin@`, `catalog@`, `analyst@`, `logistics@market.test`)
+Le service crée les 6 rôles et 5 comptes de démonstration (`admin@`, `catalog@`, `analyst@`, `logistics@`, `customer@market.test`)
 avec le mot de passe `DEMO_PASSWORD` du `.env`, haché en bcrypt. Aucun mot de passe ni hash n'est dans le dépôt.
 
 ## Configuration (variables d'environnement)

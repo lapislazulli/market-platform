@@ -23,7 +23,7 @@ inscription client et commande (prix remisé recalculé par le serveur), « Mes 
 carte des sites dans Logistique. Puis `logistics@market.test` : bouton « Donner » ou « Transférer » dans Anti-gaspillage.
 
 ## 1. Architecture et bases (3 min)
-* `docs/ARCHITECTURE.md` : 6 microservices, un gateway, une base par service.
+* `docs/ARCHITECTURE.md` : 7 microservices, un gateway, une base par service.
 * DBeaver : les schémas `orders`, `inventory`, `payments`, `auth`, `analytics`. Isolation : `docker exec market-postgres psql -U orders_svc -d market -c "SELECT * FROM payments.payments;"` → *permission denied*.
 * Mongo Express : deux produits avec des attributs différents (c'est l'argument du NoSQL, ADR-002). 31 formes d'attributs différentes sur les produits réels.
 * `make explain` puis `docs/performance.md` : 14 ms → 0,17 ms avec un index ; pgbench 68 → 13 894 transactions/s.
