@@ -4,7 +4,7 @@
 -include .env
 export
 
-.PHONY: all help up down restart logs ps psql mongosh seed build token explain backup restore-test docs-up migrate load-data topics streaming replay lake lake-demo scale-demo replica failover-demo contract-test contract-test-live clean
+.PHONY: all help up down restart logs ps psql mongosh seed build token explain backup restore-test docs-up migrate load-data topics streaming replay lake lake-demo scale-demo replica failover-demo contract-test contract-test-live bench-lag clean
 
 all: ## Everything, from a fresh clone: config, containers, seed, streaming, replica, real data, data lake
 	./scripts/bootstrap.sh
@@ -74,6 +74,14 @@ streaming: ## Start kafka and the spark streaming job
 
 replay: ## Replay one day of real Instacart orders (6 min) with a payment failure spike
 	python3 loaders/replay_instacart.py --minutes 6 --spike 8
+
+bench-lag: ## Lag benchmark: kafka partitions and spark shuffle partitions (separate bench.* topics, about 5 min)
+	for p in 1 3 6; do \
+	  docker exec market-kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --delete --if-exists --topic bench.p$$p >/dev/null; done
+	@sleep 3
+	for p in 1 3 6; do \
+	  docker exec market-kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --create --topic bench.p$$p --partitions $$p --replication-factor 1 >/dev/null; done
+	docker compose --profile streaming run --build --rm -T streaming python bench_lag.py 2>&1 | grep -v WARN
 
 lake: ## Run the data lake pipeline (raw, staging, curated, consumption) and write the catalog and quality report
 	docker compose up -d minio
