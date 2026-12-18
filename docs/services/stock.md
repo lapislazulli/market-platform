@@ -79,3 +79,10 @@ Le stock est suivi par lot (quantité, entrepôt ou magasin, date limite). `stoc
 * `GET /v1/inventory/{id}/locations?lat=&lon=` : sites qui ont le produit, du plus proche au plus éloigné. `GET /v1/inventory/waste-summary` : unités périmées, données ou transférées.
 * `GET/POST /v1/warehouses` : sites avec ville, latitude, longitude et type (`warehouse` ou `store`).
 Règles de calcul : `services/stock/waste.py` (10 tests dans `services/stock/tests`). Voir ADR-006.
+
+## Événements `stock.events`
+
+Chaque mouvement est publié dans Kafka (clé = site) **après le commit** : un mouvement annulé n'est jamais publié.
+Types : `lot_received`, `lot_expired`, `lot_donated`, `lot_transferred_out`, `lot_transferred_in`, `stock_line_created`, `stock_adjusted`,
+`stock_line_deleted`, `stock_reserved`, `stock_released`. Chaque événement porte le remplissage du site après le mouvement (`warehouse_used`, `warehouse_capacity`) :
+Spark en tire le taux de remplissage en direct (alerte au-dessus de 90 %), le lac l'historique par heure. La publication est au mieux, comme pour Orders (ADR-004).

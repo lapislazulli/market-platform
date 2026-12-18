@@ -50,7 +50,11 @@ curl -s -X POST $G/v1/graphql -H 'Content-Type: application/json' -d '{"query":"
 ```bash
 make replay        # une journée réelle Instacart en 6 minutes, avec 8 paiements refusés au milieu
 ```
-Pendant ce temps, dans Grafana : commandes par minute (Spark), retard de lecture, alertes métier (`payment_failures`, `order_spike`).
+Le rejeu envoie aussi les visites du site (`clicks.events`) et un panier abandonné pour 4 commandes.
+Pendant ce temps, dans Grafana : commandes par minute (Spark), retard de lecture par requête, alertes métier (`payment_failures`, `order_spike`, `abandoned_carts`),
+puis une ligne par rôle (admin, service_account, logistics, analyst, catalog_manager) avec ses indicateurs.
+Dans l'onglet Vue d'ensemble de l'application : trafic, conversion, paniers abandonnés et remplissage des sites en direct.
+Livraison : en `logistics`, `POST /v1/orders/{ref}/status` avec `preparing`, puis `shipped`, puis `delivered` ; sauter une étape donne 409.
 Puis la panne volontaire :
 ```bash
 docker stop market-streaming          # passer quelques commandes avec le script, ou make replay dans un autre terminal

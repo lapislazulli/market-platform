@@ -4,7 +4,7 @@ Projet du Mastère Spécialisé Data & Generative AI Engineering. Plateforme pou
 temps réel Kafka et Spark, data lake Delta, supervision, et un module anti-gaspillage.
 
 Documentation : [architecture](docs/ARCHITECTURE.md) · [mesures de performance](docs/performance.md) · [déroulé de la démonstration](docs/DEMO.md) ·
-[ADR](docs/adr) · [contrats d'API](docs/contracts.md) · [fiches des services](docs/services) · [catalogue de données](docs/lake/data_catalog.md)
+[ADR](docs/adr) · [schéma des données](docs/schemas/data-model.md) · [rôles et droits](docs/security.md) · [contrats d'API](docs/contracts.md) · [fiches des services](docs/services) · [catalogue de données](docs/lake/data_catalog.md)
 
 ## Démarrage
 
@@ -15,11 +15,11 @@ make all
 ```
 
 Une seule commande, depuis un clone neuf : crée le `.env` à partir de `.env.example`, construit et démarre les conteneurs, charge les données de démonstration,
-crée le topic Kafka, démarre le job Spark et la réplica PostgreSQL, charge les magasins (API Adresse) et les produits réels (Open Food Facts), prépare l'échantillon
+crée les topics Kafka, démarre le job Spark et la réplica PostgreSQL, charge les magasins (API Adresse) et les produits réels (Open Food Facts), prépare l'échantillon
 Instacart, remplit le data lake, puis vérifie le tout. Environ 7 minutes, et elle peut être relancée sans rien dupliquer (testé depuis un clone vide).
 Ensuite : `make replay` pour faire passer une journée de commandes réelles dans Kafka et Spark.
 
-Les commandes utiles : `make help`. Tests : `make contract-test`, `python3 tests/e2e/smoke.py`, `python3 tests/e2e/concurrency.py`, tests unitaires dans `services/*/tests`.
+Les commandes utiles : `make help`. Tests : `make contract-test`, `python3 tests/e2e/smoke.py`, `python3 tests/e2e/events.py` (événements Kafka, 5 min), `python3 tests/e2e/concurrency.py`, tests unitaires dans `services/*/tests`.
 
 ## Adresses
 
@@ -32,7 +32,7 @@ Les commandes utiles : `make help`. Tests : `make contract-test`, `python3 tests
 | Prometheus | http://localhost:9090 |
 | MinIO | http://localhost:9001 |
 | Mongo Express | http://localhost:8081 |
-| Pages Swagger et GraphiQL (`make docs-up`) | http://localhost:8101 à 8106 |
+| Pages Swagger et GraphiQL (`make docs-up`) | http://localhost:8101 à 8107 |
 
 Comptes de démonstration : `admin@`, `catalog@`, `analyst@`, `logistics@`, `customer@market.test` (mot de passe : `DEMO_PASSWORD` du `.env`).
 
@@ -40,7 +40,7 @@ Comptes de démonstration : `admin@`, `catalog@`, `analyst@`, `logistics@`, `cus
 
 ```
 contracts/         contrats OpenAPI 3.1 et GraphQL (référence des API)
-services/          auth, catalog, orders, stock, payment, dashboard (+ code commun)
+services/          auth, catalog, orders, stock, payment, dashboard, tracking (+ code commun)
 streaming/spark/   job Spark Structured Streaming (Kafka vers PostgreSQL)
 lakehouse/         pipeline du data lake, retour arrière, compaction
 loaders/           chargement des données réelles, rejeu Instacart, test de charge

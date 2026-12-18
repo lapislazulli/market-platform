@@ -49,9 +49,10 @@ Statuts : `pending`, `paid`, `payment_failed`, `cancelled`, `preparing`, `shippe
 
 | Méthode et route | Rôles | Description |
 |---|---|---|
-| `POST /v1/orders` | `admin`, `service_account` | crée une commande (en-tête `Idempotency-Key` **obligatoire**) |
-| `GET /v1/orders?limit=` | `admin`, `analyst`, `logistics`, `service_account` | commandes récentes |
-| `GET /v1/orders/{ref}` | idem | une commande avec ses lignes |
+| `POST /v1/orders` | `admin`, `service_account`, `customer` | crée une commande (en-tête `Idempotency-Key` **obligatoire**) ; un client commande pour lui-même |
+| `GET /v1/orders?limit=` | `admin`, `analyst`, `logistics`, `service_account`, `customer` | commandes récentes ; un client ne voit que les siennes |
+| `GET /v1/orders/{ref}` | idem | une commande avec ses lignes ; la commande d'un autre client donne 403 |
+| `POST /v1/orders/{ref}/status` | `admin`, `logistics`, `service_account` | étape de livraison suivante : `paid → preparing → shipped → delivered`, une à la fois (sinon 409 `delivery_step_refused`), publiée dans `deliveries.events` |
 | `GET /v1/orders/by-product/{id}` | `admin`, `service_account` | ce produit a-t-il déjà été commandé ? (utilisé par Catalog) |
 
 Corps de `POST /v1/orders` :
