@@ -14,6 +14,9 @@ contrôler la qualité et protéger les données personnelles.
 | Parquet seul | simple | pas d'historique ni d'écriture atomique |
 
 ## Décision
+* **CAP/BASE** : le lac est un système BASE, cohérent « à terme ». Il est en retard de quelques minutes sur les bases (snapshot batch, Kafka incrémental),
+  ce qui convient à l'analyse ; les décisions qui doivent être exactes (stock, paiement) restent dans PostgreSQL (ACID). Delta garantit seulement
+  qu'un lecteur ne voit jamais une écriture à moitié faite (transactions par table).
 * Stockage objet **MinIO** (compatible S3), bucket `market-lake`. L'image officielle n'est plus publiée sur Docker Hub : on utilise la
   version Bitnami (`bitnamilegacy/minio`), qui ne reçoit plus de mises à jour.
 * **Zones** : `raw` (tel que reçu), `staging` (typé, dédoublonné, données personnelles remplacées), `curated` (lignes qui respectent les règles de qualité),

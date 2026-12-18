@@ -7,6 +7,18 @@ Cinq services (Orders, Stock, Payment, Catalog, Auth) doivent s'appeler sans par
 une entrée unique, une identification des appelants, des droits par rôle, et un comportement correct quand
 un service est lent ou arrêté.
 
+## Options
+
+| Sujet | Options étudiées | Retenu |
+|---|---|---|
+| Style d'API | REST partout (simple, mais l'écran catalogue reçoit trop ou trop peu de champs) · GraphQL partout (souple, mais plus dur à cacher et à limiter pour les écritures transactionnelles) · REST + GraphQL | REST + GraphQL |
+| Gateway | Kong (beaucoup de plugins, une base de données en plus) · Traefik (découverte automatique, configuration moins lisible pour `auth_request`) · NGINX (court, une image) | NGINX |
+| Cohérence d'une commande | transaction distribuée 2PC (bloquante, non supportée entre services HTTP) · chorégraphie par événements (découplée, difficile à suivre) · saga orchestrée | saga orchestrée |
+
+**CAP/BASE.** Pour la commande, le stock et le paiement, on choisit la cohérence (C) : un service indisponible fait échouer la commande proprement
+(503, stock rendu) plutôt que de vendre un produit absent. Pour les lectures non critiques, on choisit la disponibilité (A) : le catalogue et le
+tableau de bord répondent même si Stock est arrêté (champs `null`), et le circuit breaker évite d'attendre un service en panne.
+
 ## Décisions
 
 ### 1. REST pour les services transactionnels, GraphQL pour le catalogue

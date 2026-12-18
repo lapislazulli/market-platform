@@ -6,6 +6,17 @@
 Les produits frais périment. La plateforme doit repérer le stock qui risque de rester invendu et proposer une action (remise, transfert, don).
 Le client doit voir où trouver un produit près de chez lui. Les clients peuvent consulter le catalogue sans compte mais doivent s'identifier pour commander.
 
+## Options
+
+| Sujet | Options étudiées | Retenu |
+|---|---|---|
+| Suivi des dates limites | une date par produit (simple, faux dès qu'il y a deux livraisons) · un lot par réception | lots |
+| Remise | prix par lot dans Orders (exact, mais la commande devrait choisir le lot avant le paiement) · remise sur le produit dans le catalogue | produit |
+| Distance | PostGIS (index spatial, une extension de plus) · index géographique MongoDB (mais les sites sont dans PostgreSQL) · Haversine en SQL sur 12 sites | Haversine |
+
+**CAP/BASE** : la réservation dans les lots reste cohérente (C, transaction PostgreSQL avec verrou de ligne) ; les offres anti-gaspillage affichées
+au public peuvent avoir quelques secondes de retard (A), une offre épuisée est refusée au moment de la commande.
+
 ## Décisions
 * **Lots** : le stock est suivi par lot (quantité reçue dans un lieu avec une date limite). `stock.on_hand` et `stock.reserved` restent le total par produit.
 * **FEFO** (premier périmé, premier sorti) : une réservation prend dans les lots qui expirent en premier, jamais dans un lot périmé. Le service garde les lots consommés

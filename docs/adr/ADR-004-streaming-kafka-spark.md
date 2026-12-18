@@ -35,6 +35,17 @@ Le traitement doit reprendre après une panne sans perdre ni compter deux fois u
 * `deliveries.events` n'a pas de requête temps réel : le lac en tire les délais de livraison (`consumption.delivery_times`).
 * Indicateurs du flux : table `analytics.pipeline_progress`, une ligne par batch et par requête (lignes lues, débit, durée du batch, retard en messages), affichée dans Grafana.
 
+* **Quel rôle a vraiment besoin du temps réel** (tableau du sujet) : paiement (`service_account`), exploitation (`admin`) et logistique sont servis par le flux
+  (alertes en quelques secondes). Pour l'analyste, le micro-batch de 5 s du même flux suffit ; on n'ajoute pas de traitement dédié.
+  Pour `catalog_manager`, **pas de streaming** : un prix modifié est lu directement dans MongoDB par l'API et visible tout de suite (mesuré dans
+  `docs/performance.md`) ; il n'y a pas de cache à invalider, donc pas d'événement `product_updated`.
+* **Fenêtre de session de 2 minutes** pour les paniers, au lieu des 30 minutes suggérées : `make replay` joue une journée en 6 minutes, une session de 30 minutes
+  n'aurait pas le temps de se fermer pendant la démonstration. En production : `SESSION_GAP=30 minutes` (variable d'environnement, sans changer le code).
+
+* **CAP/BASE** : les chiffres temps réel sont BASE (cohérents à terme, quelques secondes de retard), ce qui est acceptable pour un tableau de bord.
+  L'exactitude est obtenue à la fin plutôt qu'à chaque instant : producteur `acks=all` et idempotent, dédoublonnage par `event_id`, upsert par fenêtre,
+  et le rapprochement base / Kafka / Spark donne les mêmes totaux.
+
 ## Conséquences
 * (+) Mesuré : base, Kafka et Spark donnent les mêmes totaux (437 commandes, même revenu) ; rattrapage en 9 s après un arrêt.
 * (−) La publication Kafka est « au mieux » : sans table d'envoi transactionnelle (outbox), un événement peut se perdre si Kafka est indisponible
