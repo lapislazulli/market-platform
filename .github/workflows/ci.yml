@@ -48,6 +48,8 @@ jobs:
           docker exec -i market-postgres psql -q -v ON_ERROR_STOP=1 -U "$POSTGRES_SUPERUSER" -d "$POSTGRES_DB" < volet1-storage/postgres/scripts/seed.sql
           docker exec -i market-mongodb mongosh -u "$MONGO_INITDB_ROOT_USERNAME" -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin "$MONGO_DB" --quiet < volet1-storage/mongodb/scripts/seed.js
           make topics
+      - name: geolocated stores (address API, as in make all)
+        run: python3 loaders/load_stores.py
       - name: end-to-end smoke test (through the gateway)
         run: python3 tests/e2e/smoke.py
       - name: live contract tests
