@@ -48,3 +48,6 @@ backups/
 # product photos cached from Open Food Facts (python3 loaders/cache_images.py)
 web/img/*.jpg
 web/img/index.json
+web/img/map.json
+web/img/sp/
+web/img/off/

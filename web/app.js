@@ -121,63 +121,64 @@ async function load(tab) {
 }
 
 // ---------------------------------------------------------------- views
-let PHOTOS = new Set();
-fetch('img/index.json').then(r => r.ok ? r.json() : []).then(l => { PHOTOS = new Set(l); if (l.length) render(); }).catch(() => {});
-const ICON = { 'Produits laitiers': '🥛', 'Boulangerie': '🥖', 'Charcuterie': '🥓', 'Plats préparés': '🍲', 'Surgelés': '🧊', 'Boissons': '🧃', 'Fruits et légumes': '🥕' };
-const img = (attrs, category) => {
-  const a = attrs || {}, ph = `<div class="ph">${ICON[category] || '🛒'}</div>`;
-  if (!a.barcode || !PHOTOS.has(a.barcode)) return ph;
-  return `<img src="img/${esc(a.barcode)}.jpg" alt="" referrerpolicy="no-referrer"
-    data-icon="${ICON[category] || '🛒'}" onerror="imgFail(this)">`;
+let PHOTOS = {};   // barcode -> clean studio photo (loaders/spoonacular_images.py)
+fetch('img/map.json').then(r => r.ok ? r.json() : {}).then(m => { PHOTOS = m; if (Object.keys(m).length) render(); }).catch(() => {});
+const NOIMG = '<div class="ph"><svg viewBox="0 0 24 24" width="38" height="38" fill="none" stroke="#B9BDB0" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="1.8"/><path d="M21 16l-5-5-8 9"/></svg></div>';
+const photoOf = (attrs, category) => {   // own studio photo, else the category photo; never a user-submitted shot
+  const a = attrs || {}, f = (a.barcode && PHOTOS[a.barcode]) || PHOTOS['category:' + category];
+  return f ? 'img/' + f : null;
 };
-window.imgFail = el => { el.outerHTML = `<div class="ph">${el.dataset.icon}</div>`; };   // photo not cached yet: category icon
+const img = (attrs, category) => {
+  const src = photoOf(attrs, category);
+  return src ? `<img src="${esc(src)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="imgFail(this)">` : NOIMG;
+};
+window.imgFail = el => { el.outerHTML = NOIMG; };
 const nutri = a => a && a.nutriscore ? `<span class="ns ns-${esc(a.nutriscore)}" title="Nutri-Score">${esc(a.nutriscore)}</span>` : '';
 const price = p => p.discountPercent ? `<span class="old">${EUR(p.priceCents)}</span><b>${EUR(p.effectivePriceCents)}</b>` : `<b>${EUR(p.effectivePriceCents ?? p.priceCents)}</b>`;
 
+const SHOP_CATS = ['Produits laitiers', 'Boulangerie', 'Charcuterie', 'Plats préparés', 'Surgelés', 'Boissons', 'Fruits et légumes'];
+const inCart = id => (S.cart[id] || {}).qty || 0;
+const addBtn = (id, name) => `<button class="addb ${inCart(id) ? 'has' : ''}" data-act="add" data-id="${id}" data-name="${esc(name)}">${inCart(id) ? inCart(id) : '+ Ajouter'}</button>`;
+function shelf(title, sub, cards) {
+  return `<section class="shelf"><div class="sh-h"><h2>${title}${sub ? ` <small>${sub}</small>` : ''}</h2>
+    <span class="arr"><button data-act="shelf" data-dir="-1" aria-label="Précédent">‹</button><button data-act="shelf" data-dir="1" aria-label="Suivant">›</button></span></div>
+    <div class="track-h">${cards}</div></section>`;
+}
 function viewShop() {
   const d = S.data, offers = d.offers || [], prods = d.products || [];
-  const cats = ['Produits laitiers', 'Boulangerie', 'Charcuterie', 'Plats préparés', 'Surgelés', 'Boissons', 'Fruits et légumes'];
-  const offerCards = offers.map(o => `
-    <div class="prod">
-      ${img(o.attrs, o.category)}
-      <h3>${esc(o.name)}</h3>
-      <div class="c">${esc(o.store)}${o.distanceKm != null ? ` · ${o.distanceKm} km` : ''}</div>
-      <div class="row"><span class="pill ${o.daysLeft <= 1 ? 'p-bad' : 'p-warn'}">${o.daysLeft === 0 ? "date limite aujourd'hui" : `J-${o.daysLeft}`}</span><span class="pill p-green">-${o.discountPercent} %</span></div>
-      <div class="pr"><span><span class="old">${EUR(o.priceCents)}</span><b>${EUR(o.offerPriceCents)}</b></span>
-        <button class="btn sm grn" data-act="add" data-id="${o.productId}" data-name="${esc(o.name)}">Ajouter</button></div>
-    </div>`).join('');
-  const prodCards = prods.map(p => `
-    <div class="prod">
-      ${img(p.attributes, p.category)}
-      <h3>${esc(p.name)}</h3>
-      <div class="c">${esc((p.attributes || {}).brand || p.category)} ${(p.attributes || {}).quantity ? '· ' + esc(p.attributes.quantity) : ''} ${nutri(p.attributes)}</div>
-      <div class="pr"><span>${price(p)}</span>
-        <span class="row" style="gap:6px"><button class="btn sm" data-act="where" data-id="${p.productId}" title="Où le trouver ?">📍</button>
-        <button class="btn sm pri" data-act="add" data-id="${p.productId}" data-name="${esc(p.name)}">Ajouter</button></span></div>
-    </div>`).join('');
-  const lines = Object.entries(S.cart);
+  const offerCard = o => `<article class="pc">
+      <div class="pimg">${img(o.attrs, o.category)}${addBtn(o.productId, o.name)}<span class="tag ${o.daysLeft <= 1 ? 'hot' : ''}">${o.daysLeft === 0 ? "Aujourd'hui" : `J-${o.daysLeft}`}</span></div>
+      <div class="pp"><span class="deal">${EUR(o.offerPriceCents)}</span><span class="old">${EUR(o.priceCents)}</span><span class="pct">-${o.discountPercent} %</span></div>
+      <div class="pn">${esc(o.name)}</div><div class="ps">${esc(o.store)}${o.distanceKm != null ? ` · ${o.distanceKm} km` : ''}</div></article>`;
+  const prodCard = p => { const a = p.attributes || {};
+    return `<article class="pc">
+      <div class="pimg">${img(a, p.category)}${addBtn(p.productId, p.name)}${p.discountPercent ? `<span class="tag hot">-${p.discountPercent} %</span>` : ''}</div>
+      <div class="pp">${p.discountPercent ? `<span class="deal">${EUR(p.effectivePriceCents)}</span><span class="old">${EUR(p.priceCents)}</span>` : `<b>${EUR(p.effectivePriceCents ?? p.priceCents)}</b>`}</div>
+      <div class="pn">${esc(p.name)}</div>
+      <div class="ps">${esc(a.brand || p.category)}${a.quantity ? ' · ' + esc(a.quantity) : ''} ${nutri(a)}
+        <button class="pin-btn" data-act="where" data-id="${p.productId}" title="Où le trouver ?">📍</button></div></article>`; };
+  const ALLIC = '<svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="#0D0F0A" stroke-width="2" stroke-linecap="round"><rect x="3.5" y="3.5" width="7" height="7" rx="2"/><rect x="13.5" y="3.5" width="7" height="7" rx="2"/><rect x="3.5" y="13.5" width="7" height="7" rx="2"/><rect x="13.5" y="13.5" width="7" height="7" rx="2"/></svg>';
+  const catTiles = [['', ALLIC, 'Tout'], ...SHOP_CATS.map(c => [c, photoOf(null, c) ? `<img src="img/${esc(photoOf(null, c).slice(4))}" alt="">` : '', c])].map(([c, ic, label]) =>
+    `<button class="ctile ${S.cat === c ? 'on' : ''}" data-act="cat" data-cat="${esc(c)}"><span>${ic}</span>${esc(label)}</button>`).join('');
+  let shelves = '';
+  if (offers.length && !S.q && !S.cat) shelves += shelf('Anti-gaspi : à sauver avant la date limite', `${offers.length} offre(s)`, offers.map(offerCard).join(''));
+  if (S.q || S.cat) shelves += `<section class="shelf"><div class="sh-h"><h2>${S.q ? `Résultats pour « ${esc(S.q)} »` : esc(S.cat)} <small>${prods.length} produit(s)</small></h2></div>
+      ${prods.length ? `<div class="pgrid2">${prods.map(prodCard).join('')}</div>` : '<p class="empty">Aucun produit.</p>'}</section>`;
+  else SHOP_CATS.forEach(c => { const l = prods.filter(p => p.category === c); if (l.length) shelves += shelf(esc(c), '', l.map(prodCard).join('')); });
+  const lines = Object.entries(S.cart), count = lines.reduce((n, [, l]) => n + l.qty, 0);
+  const drawer = `<div class="dback ${S.cartOpen ? 'open' : ''}" data-act="cart"></div>
+    <aside class="drawer ${S.cartOpen ? 'open' : ''}"><div class="row space"><h2>Panier <small>${count} article(s)</small></h2><button class="btn sm" data-act="cart">Fermer</button></div>
+      ${lines.length ? `<table class="tbl">${lines.map(([id, l]) => `<tr><td>${esc(l.name)}</td><td class="mono">x${l.qty}</td><td><button class="btn sm" data-act="rm" data-id="${id}">✕</button></td></tr>`).join('')}</table>
+        <p class="sub">Le prix est recalculé par le serveur (remise comprise). Le client n'envoie jamais de prix.</p>
+        <button class="btn pri" style="width:100%" data-act="checkout">${isCustomer() || isStaff() ? 'Commander' : 'Se connecter pour commander'}</button>`
+      : '<p class="empty">Votre panier est vide.</p>'}
+      <div id="where"></div></aside>`;
   return `
-    <div class="row space">
-      <div class="note">${S.pos ? `Position : ${S.pos[0].toFixed(3)}, ${S.pos[1].toFixed(3)} · offres dans un rayon de 50 km` : 'Partagez votre position pour voir les offres les plus proches.'}</div>
-      <div class="row"><button class="btn sm" data-act="locate">📍 Ma position</button><button class="btn sm" data-act="paris">Paris</button><button class="btn sm" data-act="lyon">Lyon</button><button class="btn sm" data-act="marseille">Marseille</button></div>
-    </div>
-    <div class="grid two">
-      <div class="grid" style="align-content:start">
-        <div class="card"><h2>Anti-gaspi : à sauver avant la date limite <small>${offers.length} offre(s)</small></h2>
-          ${offers.length ? `<div class="pgrid">${offerCards}</div>` : '<p class="empty">Aucune offre dans ce rayon.</p>'}</div>
-        <div class="card">
-          <div class="row" style="margin-bottom:12px"><input type="search" id="q" placeholder="Rechercher (index texte MongoDB)" value="${esc(S.q)}">
-            <select id="cat"><option value="">Toutes catégories</option>${cats.map(c => `<option ${S.cat === c ? 'selected' : ''}>${c}</option>`).join('')}</select></div>
-          ${prods.length ? `<div class="pgrid">${prodCards}</div>` : '<p class="empty">Aucun produit.</p>'}</div>
-      </div>
-      <div class="card cart"><h2>Panier</h2>
-        ${lines.length ? `<table class="tbl">${lines.map(([id, l]) => `<tr><td>${esc(l.name)}</td><td class="mono">x${l.qty}</td><td><button class="btn sm" data-act="rm" data-id="${id}">✕</button></td></tr>`).join('')}</table>
-          <p class="sub">Le prix est recalculé par le serveur (remise comprise). Le client n'envoie jamais de prix.</p>
-          <button class="btn pri" style="width:100%" data-act="checkout">${isCustomer() || isStaff() ? 'Commander' : 'Se connecter pour commander'}</button>`
-        : '<p class="empty">Votre panier est vide.</p>'}
-        <div id="where"></div>
-      </div>
-    </div>`;
+    <div class="shopbar"><input type="search" id="q" placeholder="Rechercher un produit…" value="${esc(S.q)}">
+      <button class="btn sm" data-act="locate">📍 Ma position</button><button class="btn sm" data-act="paris">Paris</button><button class="btn sm" data-act="lyon">Lyon</button><button class="btn sm" data-act="marseille">Marseille</button></div>
+    <div class="note">${S.pos ? `Position : ${S.pos[0].toFixed(3)}, ${S.pos[1].toFixed(3)} · offres dans un rayon de 50 km` : 'Partagez votre position pour voir les offres les plus proches.'}</div>
+    <div class="ctiles">${catTiles}</div>
+    ${shelves}${drawer}`;
 }
 
 function viewMyOrders() {
@@ -192,6 +193,29 @@ const STATUS = { paid: ['Payée', 'p-ok'], payment_failed: ['Paiement refusé', 
 const NEXT_STEP = { paid: ['preparing', 'Préparer'], preparing: ['shipped', 'Expédier'], shipped: ['delivered', 'Livrée'] };   // same order as the Orders service
 const statusPill = s => `<span class="pill ${(STATUS[s] || [s, 'p-grey'])[1]}">${(STATUS[s] || [s])[0]}</span>`;
 
+function heroGauge(d, t) {
+  const pm = d.orders_per_minute || [], tot = pm.reduce((n, m) => n + m.orders, 0), bad = pm.reduce((n, m) => n + m.payment_failed, 0);
+  const conv = t && t.conversion_pct != null ? +t.conversion_pct : null;
+  const pct = Math.max(0, Math.min(100, Math.round(conv != null ? conv : tot ? 100 * (tot - bad) / tot : 0)));
+  const label = conv != null ? 'Taux de conversion' : 'Paiements réussis';
+  const sub = conv != null ? `visites avec <em>${t.checkouts ?? 0}</em> paniers validés` : `sur <em>${tot}</em> commandes récentes`;
+  const p = pct / 100, x = 150 - 120 * Math.cos(Math.PI * p), y = 150 - 120 * Math.sin(Math.PI * p);
+  const who = S.email ? esc(S.email.split('@')[0]) : 'Market';
+  return `<div class="hero"><h2>Salut, ${who}</h2><p>Voilà où en sont les ventes, en direct</p>
+    <div class="gauge"><svg viewBox="0 0 300 170"><path d="M30 150 A120 120 0 0 1 270 150" pathLength="100" fill="none" stroke="#DFF0B4" stroke-width="40" stroke-linecap="round"/>
+      <path d="M30 150 A120 120 0 0 1 270 150" pathLength="100" fill="none" stroke="#C6F432" stroke-width="40" stroke-linecap="round" stroke-dasharray="${pct} 100"/>
+      <path d="M30 150 A120 120 0 0 1 270 150" pathLength="100" fill="none" stroke="#EAF6DA" stroke-width="42" stroke-dasharray=".7 2.3"/></svg>
+      <div class="bubble" style="left:${(x / 3).toFixed(1)}%;top:${(y / 1.7).toFixed(1)}%"><b>${tot}<i>commandes</i></b><br>dernières minutes</div>
+      <div class="cursor" style="left:${(x / 3).toFixed(1)}%;top:${(y / 1.7).toFixed(1)}%"></div>
+      <div class="mid"><b>${pct}%</b><span>${label}</span><br><span>${sub}</span></div></div></div>`;
+}
+
+function mapCard(ws, title) {
+  const top = [...ws].sort((a, b) => b.fill_pct - a.fill_pct).slice(0, 5);
+  return `<div class="card mapcard"><div class="head">${title}</div><div class="mapslot" id="mapslot"></div>
+    <div class="bars-side">${top.map(x => `<div class="bs"><div class="t"><span>${esc(x.name)}</span><b>${x.fill_pct} %</b></div><div class="track"><div class="fill ${x.fill_pct > 90 ? 'hot' : ''}" style="width:${Math.min(100, x.fill_pct)}%"></div></div></div>`).join('') || '<p class="empty">Aucun site.</p>'}</div></div>`;
+}
+
 function viewOverview() {
   const d = S.data.summary;
   if (!d) return '<div class="card">Chargement…</div>';
@@ -201,12 +225,14 @@ function viewOverview() {
   const whName = id => ((S.data.warehouses || []).find(x => x.id === id) || {}).name || 'Site ' + id;
   const fresh = d.data_freshness ? Math.round((Date.now() - new Date(d.data_freshness)) / 1000) : null;
   return `
-    <div class="grid kpis">
-      <div class="kpi"><span class="l">Commandes aujourd'hui</span><span class="v">${d.orders_today.toLocaleString('fr-FR')}</span><span class="d">fenêtres d'une minute (Spark)</span></div>
-      <div class="kpi"><span class="l">Chiffre d'affaires du jour</span><span class="v">${EUR(d.revenue_cents)}</span><span class="d">commandes payées</span></div>
-      <div class="kpi"><span class="l">Panier moyen</span><span class="v">${EUR(d.avg_basket_cents)}</span><span class="d">CA ÷ commandes payées</span></div>
-      <div class="kpi"><span class="l">Taux de rupture</span><span class="v">${d.stockout_rate_pct ?? '—'} %</span><span class="d">lu avec l'API Stock</span></div>
-    </div>
+    <div class="bento">${heroGauge(d, t)}
+      <div class="kgrid">
+        <div class="kpi"><div class="row0"><span class="l">Commandes</span><span class="arrow">↗</span></div><span class="v">${d.orders_today.toLocaleString('fr-FR')}</span><span class="chip">En direct</span><span class="d">Aujourd'hui, par fenêtres d'une minute (Spark)</span></div>
+        <div class="kpi"><div class="row0"><span class="l">Chiffre d'affaires</span><span class="arrow">↗</span></div><span class="v">${EUR(d.revenue_cents)}</span><span class="chip y">Commandes payées</span><span class="d">Total du jour</span></div>
+        <div class="kpi"><div class="row0"><span class="l">Panier moyen</span><span class="arrow">↗</span></div><span class="v">${EUR(d.avg_basket_cents)}</span><span class="chip s">CA ÷ commandes</span><span class="d">Sur les commandes payées</span></div>
+        <div class="kpi"><div class="row0"><span class="l">Rupture de stock</span><span class="arrow">↗</span></div><span class="v">${d.stockout_rate_pct ?? '—'} %</span><span class="chip ${(d.stockout_rate_pct ?? 0) > 5 ? 'c' : ''}">${(d.stockout_rate_pct ?? 0) > 5 ? 'À surveiller' : 'Sous contrôle'}</span><span class="d">Lu avec l'API Stock</span></div>
+      </div></div>
+    ${mapCard(S.data.warehouses || [], 'Remplissage par site')}
     <div class="grid two">
       <div class="grid" style="align-content:start">
         <div class="card"><h2>Commandes par minute <small>rouge = paiements refusés</small></h2><div class="bars">${bars || '<p class="empty">Pas encore de données : lancez make replay</p>'}</div></div>
@@ -335,11 +361,11 @@ async function saveProduct(f) {
 function viewLogistics() {
   const w = S.data.warehouses || [];
   const rows = w.map(x => `<tr><td><b>${esc(x.name)}</b></td><td>${esc(x.city || '')}</td><td>${x.kind === 'store' ? 'magasin' : 'entrepôt'}</td>
-    <td><div class="track"><div class="fill" style="width:${Math.min(100, x.fill_pct)}%;background:${x.fill_pct > 90 ? 'var(--warn)' : '#15803D'}"></div></div></td>
+    <td><div class="track"><div class="fill ${x.fill_pct > 90 ? 'hot' : ''}" style="width:${Math.min(100, x.fill_pct)}%"></div></div></td>
     <td class="mono">${x.fill_pct} %</td><td>${x.status === 'saturation_proche' ? '<span class="pill p-warn">Saturation proche</span>' : '<span class="pill p-ok">Normal</span>'}</td></tr>`).join('');
   return `<div class="grid half"><div class="card"><h2>Taux de remplissage <small>stock ÷ capacité</small></h2><div class="scroll"><table class="tbl">
     <thead><tr><th>Site</th><th>Ville</th><th>Type</th><th>Remplissage</th><th></th><th>Statut</th></tr></thead><tbody>${rows}</tbody></table></div></div>
-    <div class="card"><h2>Carte des sites <small>coordonnées réelles (API Adresse)</small></h2><div id="map"></div></div></div>`;
+    <div class="card"><h2>Carte des sites <small>coordonnées réelles (API Adresse)</small></h2><div class="mapslot tall" id="mapslot" style="border-radius:20px;overflow:hidden"></div></div></div>`;
 }
 
 const ACTION = { donate: ['Don', 'p-info'], transfer: ['Transfert', 'p-warn'], markdown: ['Remise', 'p-green'] };
@@ -405,26 +431,46 @@ function render() {
   if (!allowed.includes(S.tab)) S.tab = 'shop';
   const [, title, sub] = TABS[S.tab];
   const navBtn = id => `<button class="${id === S.tab ? 'on' : ''}" data-act="tab" data-id="${id}">${TABS[id][0]}</button>`;
-  const nav = `<div class="group">Site</div>${navBtn('shop')}${isCustomer() ? navBtn('myorders') : ''}${staffTabs().length ? '<div class="group">Équipe Market</div>' + staffTabs().map(navBtn).join('') : ''}`;
+  const nav = navBtn('shop') + (isCustomer() ? navBtn('myorders') : '') + (staffTabs().length ? '<span class="sep"></span>' + staffTabs().map(navBtn).join('') : '');
   const body = { shop: viewShop, myorders: viewMyOrders, overview: viewOverview, orders: viewOrders, catalog: viewCatalog, logistics: viewLogistics,
                  antiwaste: viewAntiWaste, observability: viewObs, access: viewAccess }[S.tab]();
-  root.innerHTML = `<div class="app"><aside class="side"><div class="brand">Market<small>courses anti-gaspi</small></div><nav class="nav">${nav}</nav>
-    <div class="side-foot">Données réelles : Open Food Facts, Instacart, API Adresse.<br>Toutes les valeurs viennent des API.</div></aside>
-    <main class="main"><div class="top"><div><h1 class="title">${title}</h1><div class="sub">${sub}</div></div>
+  const logo = '<svg width="28" height="28" viewBox="0 0 28 28" fill="none" stroke="#0D0F0A" stroke-width="4"><circle cx="9" cy="14" r="6"/><circle cx="19" cy="14" r="6"/></svg>';
+  root.innerHTML = `<div class="shell"><header class="bar"><div class="brand"><span class="logo">${logo}</span>Market</div><nav class="pills">${nav}</nav>
       <div class="who"><span class="live ${S.tab === 'overview' ? '' : 'off'}"><i></i>${S.tab === 'overview' ? 'En direct' : 'API'}</span>
-      ${S.token ? `<span>${esc(S.email)} · <b>${esc(S.roles.join(', '))}</b></span><button class="btn sm" data-act="logout">Déconnexion</button>`
-                : '<button class="btn sm pri" data-act="openLogin">Connexion</button>'}</div></div>${body}</main></div>`;
+      ${S.tab === 'shop' ? `<button class="cartbtn" data-act="cart">🛒 <b>${Object.values(S.cart).reduce((n, l) => n + l.qty, 0)}</b></button>` : ''}${S.token ? `<button class="btn sm" data-act="logout">Déconnexion</button><span class="avatar" title="${esc(S.email)} · ${esc(S.roles.join(', '))}">${esc((S.email || '?')[0].toUpperCase())}</span>`
+                : '<button class="btn sm pri" data-act="openLogin">Connexion</button>'}</div></header>
+    <main class="main"><div class="top"><div><h1 class="title">${title}</h1><div class="sub">${sub}</div></div></div>${body}
+    <div class="foot">Données réelles : Open Food Facts, Instacart, API Adresse. Toutes les valeurs viennent des API.</div></main></div>`;
   if (S.modal) root.insertAdjacentHTML('beforeend', viewProductForm());
-  if (S.tab === 'logistics') drawMap();
+  if (S.tab === 'logistics' || S.tab === 'overview') drawMap();
 }
 
+// one Leaflet map, kept alive between renders (overview refreshes every 5 s) and re-attached to whichever slot is on screen
+let MAP = null, MAPEL = null, PINS = null;
+function keepScroll(fn) {   // re-render without jumping back to the top or resetting shelves
+  const y = scrollY, sh = [...document.querySelectorAll('.track-h')].map(t => t.scrollLeft);
+  fn(); document.querySelectorAll('.track-h').forEach((t, i) => t.scrollLeft = sh[i] || 0); scrollTo(0, y);
+}
 function drawMap() {
-  if (!window.L) return;
+  const slot = $('#mapslot'); if (!window.L || !slot) return;
   const w = (S.data.warehouses || []).filter(x => x.lat != null);
-  const map = L.map('map').setView([46.6, 2.4], 5);
-  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 18, attribution: '© OpenStreetMap' }).addTo(map);
-  w.forEach(x => L.circleMarker([x.lat, x.lon], { radius: x.kind === 'store' ? 7 : 10, color: x.fill_pct > 90 ? '#B45309' : '#15803D', fillOpacity: .7 })
-    .addTo(map).bindPopup(`<b>${esc(x.name)}</b><br>${esc(x.city || '')}<br>remplissage ${x.fill_pct} %`));
+  if (!MAP) {
+    MAPEL = document.createElement('div'); MAPEL.style.cssText = 'position:absolute;inset:0';
+    slot.appendChild(MAPEL);
+    MAP = L.map(MAPEL, { zoomControl: false, scrollWheelZoom: false }).setView([46.6, 2.4], 5);
+    L.control.zoom({ position: 'bottomleft' }).addTo(MAP);
+    L.tileLayer('https://basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png?key=cb1_5s02_1_f127da2e66db1f12ce41947b', { maxZoom: 18, attribution: '© OpenStreetMap © CARTO' }).addTo(MAP);
+    PINS = L.layerGroup().addTo(MAP);
+  } else slot.appendChild(MAPEL);
+  MAP.invalidateSize();
+  PINS.clearLayers();
+  const hot = [...w].sort((a, b) => b.fill_pct - a.fill_pct)[0];
+  w.forEach(x => {
+    const big = x.kind !== 'store', sz = big ? 20 : 14, cls = `pin ${x.fill_pct > 90 ? '' : 'ok'} ${big ? 'big' : ''}`;
+    const m = L.marker([x.lat, x.lon], { icon: L.divIcon({ className: '', html: `<div class="${cls}"><i></i></div>`, iconSize: [sz, sz] }) }).addTo(PINS)
+      .bindTooltip(`<b>${x.fill_pct}<small> %</small></b><br>${esc(x.name)} · ${esc(x.city || '')}`, { className: 'mk-tip', direction: 'top', offset: [0, -10], permanent: x === hot });
+  });
+  if (w.length && !MAP._fitted) { MAP.fitBounds(L.latLngBounds(w.map(x => [x.lat, x.lon])).pad(.25), { maxZoom: 8 }); MAP._fitted = true; }
 }
 
 async function go(tab) {
@@ -469,10 +515,13 @@ document.addEventListener('click', async ev => {
   if (a === 'openLogin') { S.loginOpen = true; S.registering = false; return render(); }
   if (a === 'closeLogin') { S.loginOpen = false; return render(); }
   if (a === 'logout') return logout();
-  if (a === 'add') { const l = S.cart[id] || { name: b.dataset.name, qty: 0 }; l.qty = Math.min(l.qty + 1, 9); S.cart[id] = l; track('add_to_cart', { product_id: +id, qty: 1 }); toast('Ajouté : ' + l.name); return render(); }
+  if (a === 'add') { const l = S.cart[id] || { name: b.dataset.name, qty: 0 }; l.qty = Math.min(l.qty + 1, 9); S.cart[id] = l; track('add_to_cart', { product_id: +id, qty: 1 }); toast('Ajouté : ' + l.name); return keepScroll(render); }
   if (a === 'rm') { track('remove_from_cart', { product_id: +id, qty: S.cart[id].qty }); delete S.cart[id]; return render(); }
   if (a === 'checkout') return checkout();
-  if (a === 'where') return showWhere(id);
+  if (a === 'where') { S.cartOpen = true; render(); return showWhere(id); }
+  if (a === 'cart') { S.cartOpen = !S.cartOpen; return render(); }
+  if (a === 'cat') { S.cat = b.dataset.cat; return go('shop'); }
+  if (a === 'shelf') { const t = b.closest('.shelf').querySelector('.track-h'); return t.scrollBy({ left: +b.dataset.dir * t.clientWidth * .8, behavior: 'smooth' }); }
   if (a === 'locate') return navigator.geolocation ? navigator.geolocation.getCurrentPosition(p => { S.pos = [p.coords.latitude, p.coords.longitude]; go('shop'); }, () => toast('Position refusée', true)) : null;
   if (a === 'paris') { S.pos = [48.8566, 2.3522]; return go('shop'); }
   if (a === 'lyon') { S.pos = [45.764, 4.8357]; return go('shop'); }

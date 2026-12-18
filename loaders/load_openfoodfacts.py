@@ -1,4 +1,5 @@
 """Loads REAL French food products from Open Food Facts into the catalog (MongoDB, via GraphQL), then receives stock"""
+import re
 import hashlib
 import random
 import sys
@@ -43,7 +44,7 @@ def off_products(tag, n):
     out = []
     for p in body.get("products", []):
         name = (p.get("product_name") or "").strip()
-        if p.get("code") and 3 <= len(name) <= 80:
+        if p.get("code") and 3 <= len(name) <= 80 and not re.search(r"[\u0600-\u06FF\u0750-\u077F]", name):   # French shop: no Arabic-script names
             out.append(p)
     return out[:n]
 
