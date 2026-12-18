@@ -132,6 +132,12 @@ services:
       KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
       KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
       KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      # topics are created by make topics / make all with 3 partitions; a producer must not create a 1-partition topic by itself
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      KAFKA_NUM_PARTITIONS: 3
+      KAFKA_LOG_DIRS: /var/lib/kafka/data   # the image writes to /tmp inside the container by default: lost on re-creation
+    volumes:
+      - kafka-data:/var/lib/kafka/data      # named volume: messages and offsets survive a container re-creation
 
   kafka-ui:
     image: provectuslabs/kafka-ui:latest
@@ -355,6 +361,7 @@ services:
 
 volumes:
   pgdata:
+  kafka-data:
   pgreplica:
   mongodata:
   minio-data:
