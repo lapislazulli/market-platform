@@ -21,3 +21,5 @@ scrape_configs:
         labels: { service: catalog }
       - targets: ["dashboard:8000"]
         labels: { service: dashboard }
+      - targets: ["tracking:8000"]
+        labels: { service: tracking }

@@ -1,0 +1,77 @@
+openapi: 3.1.0
+info:
+  title: Market — Tracking API
+  version: 1.0.0
+  description: |
+    Collecte du parcours sur le site (pages vues, produits vus, recherches, ajouts au panier, validation du panier) et envoi dans Kafka
+    (topic clicks.events, clé = session). Public : un visiteur n'a pas besoin de compte. Aucune donnée personnelle : la session est un
+    identifiant aléatoire du navigateur ; si un jeton est envoyé, seul l'identifiant du compte est ajouté.
+servers:
+  - url: http://localhost:8000
+    description: API gateway
+tags:
+  - name: events
+paths:
+  /v1/events:
+    post:
+      tags: [events]
+      summary: Envoyer des événements de navigation
+      description: Public. Limité à 30 requêtes par seconde et par IP au gateway. Au plus 50 événements par appel.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [events]
+              properties:
+                events:
+                  type: array
+                  minItems: 1
+                  maxItems: 50
+                  items: { $ref: '#/components/schemas/ClickEvent' }
+      responses:
+        '202':
+          description: Événements acceptés et envoyés à Kafka
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [accepted]
+                properties:
+                  accepted: { type: integer, minimum: 0 }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+components:
+  schemas:
+    ClickEvent:
+      type: object
+      required: [type, session_id]
+      properties:
+        type: { type: string, enum: [page_view, product_view, search, add_to_cart, remove_from_cart, checkout] }
+        session_id: { type: string, minLength: 8, maxLength: 64 }
+        product_id: { type: [integer, 'null'] }
+        qty: { type: [integer, 'null'], minimum: 1, maximum: 100 }
+        page: { type: [string, 'null'], maxLength: 40 }
+        query: { type: [string, 'null'], maxLength: 80 }
+        ts: { type: [string, 'null'], format: date-time, description: "heure vue par le navigateur, gardée dans client_ts. Le temps de l'événement (ts) est l'heure de réception : une horloge de navigateur fausse ne peut pas décaler le watermark de Spark" }
+    Error:
+      type: object
+      required: [detail]
+      properties:
+        detail: {}
+  responses:
+    Unauthorized:
+      description: Jeton envoyé mais invalide ou expiré
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    ValidationError:
+      description: Événement invalide
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    TooManyRequests:
+      description: Limite de débit du gateway dépassée
+    Unavailable:
+      description: Kafka indisponible
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }

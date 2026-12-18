@@ -33,7 +33,7 @@ components:
     Summary:
       type: object
       required: [orders_today, revenue_cents, avg_basket_cents, payment_failed_today, cancelled_today, stockout_rate_pct,
-                 low_stock, orders_per_minute, alerts, waste, pipeline, data_freshness, source]
+                 low_stock, orders_per_minute, alerts, waste, pipeline, data_freshness, source, traffic, warehouses_live]
       properties:
         orders_today: { type: integer, minimum: 0 }
         revenue_cents: { type: integer, minimum: 0 }
@@ -86,6 +86,27 @@ components:
             batch_ms: { type: [integer, 'null'] }
             lag_messages: { type: [integer, 'null'] }
         data_freshness: { type: [string, 'null'], format: date-time }
+        traffic:
+          description: parcours sur le site, calculé par Spark depuis le topic clicks.events
+          type: object
+          required: [page_views, product_views, add_to_cart, checkouts, conversion_pct, abandoned_carts]
+          properties:
+            page_views: { type: integer }
+            product_views: { type: integer }
+            add_to_cart: { type: integer }
+            checkouts: { type: integer }
+            conversion_pct: { type: [number, 'null'], description: paniers validés ÷ sessions avec un ajout au panier }
+            abandoned_carts: { type: integer }
+        warehouses_live:
+          description: taux de remplissage calculé par Spark depuis le topic stock.events
+          type: array
+          items:
+            type: object
+            required: [warehouse_id, fill_pct, updated_at]
+            properties:
+              warehouse_id: { type: integer }
+              fill_pct: { type: number }
+              updated_at: { type: string, format: date-time }
         source: { type: string }
     Error:
       type: object

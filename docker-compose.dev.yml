@@ -15,3 +15,5 @@ services:
     ports: ["8104:8000"]      # http://localhost:8104/docs
   catalog:
     ports: ["8105:8000"]      # http://localhost:8105/v1/graphql  (GraphiQL)  and /docs
+  tracking:
+    ports: ["8107:8000"]      # http://localhost:8107/docs

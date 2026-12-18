@@ -10,7 +10,8 @@ import yaml
 from graphql import build_schema, find_breaking_changes, find_dangerous_changes
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
-SERVICES = {"auth": "auth.main", "stock": "stock.main", "payment": "payment.main", "dashboard": "dashboard.main", "orders": "app.main"}
+SERVICES = {"auth": "auth.main", "stock": "stock.main", "payment": "payment.main", "dashboard": "dashboard.main", "orders": "app.main",
+            "tracking": "tracking.main"}
 IGNORED_PATHS = {"/health", "/metrics"}
 CONSTRAINTS = ("minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum", "minLength", "maxLength", "minItems", "maxItems", "pattern", "enum", "default")
 ENV = {"JWT_SECRET": "x" * 32, "DB_HOST": "localhost", "DB_NAME": "market", "DB_USER": "u", "DB_PASSWORD": "p",

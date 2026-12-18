@@ -26,6 +26,12 @@ class FakeRepo:
         self.orders[ref], self.keys[key], self.owners[ref] = order, ref, email
         return OrderKey(id=self.seq, created_at=order.created_at, reference=ref)
 
+    def key_and_status(self, ref):
+        o = self.orders.get(ref)
+        if not o:
+            return None, None
+        return OrderKey(id=0, created_at=o.created_at, reference=ref), o.status
+
     def set_status(self, key, status):
         self.orders[key.reference].status = status
 
@@ -88,6 +94,9 @@ class FakePayment:
 class FakeEvents:
     def __init__(self):
         self.published = []
+
+    def publish_delivery(self, ref, previous, status):
+        self.published.append((ref, "delivery:" + status, previous))
 
     def publish_order_completed(self, ref, status, total, lines, email):
         self.published.append((ref, status, total))

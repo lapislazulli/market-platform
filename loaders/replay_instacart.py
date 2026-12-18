@@ -6,6 +6,8 @@ our food categories, and each Instacart product always maps to the same catalog 
     python3 loaders/replay_instacart.py [--minutes 4] [--every 20] [--dow 0] [--spike 0] [--dry-run]
       --minutes  how long the 24 simulated hours take          --every  keep 1 order in N (keeps stock from running dry)
       --spike N  after half of the day, send N orders that the payment service refuses (over 200 EUR)
+      --abandon N  one visit in N fills a cart and leaves without ordering (site events only, Instacart has no such data)
+Each order also sends its visit to /v1/events (page view, product views, add to cart, checkout) for the clicks.events topic.
 """
 import argparse
 import csv
@@ -52,12 +54,21 @@ def place(api, key, email, name, lines):
                 {"Authorization": "Bearer " + api.token(), "Idempotency-Key": key})
 
 
+def visit(session, lines, checkout):
+    evs = [{"type": "page_view", "session_id": session, "page": "shop"}]
+    for l in lines:
+        evs += [{"type": "product_view", "session_id": session, "product_id": l["product_id"]},
+                {"type": "add_to_cart", "session_id": session, "product_id": l["product_id"], "qty": l["qty"]}]
+    if checkout:
+        evs.append({"type": "checkout", "session_id": session})
+    http("POST", GATEWAY + "/v1/events", {"events": evs[:50]})
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--minutes", type=float, default=4)
     ap.add_argument("--every", type=int, default=20)
     ap.add_argument("--dow", type=int, default=0)
     ap.add_argument("--spike", type=int, default=0)
+    ap.add_argument("--abandon", type=int, default=4)
     ap.add_argument("--dry-run", action="store_true")
     a = ap.parse_args()
 
@@ -81,6 +92,10 @@ def main():
         lines = [{"product_id": pid, "qty": min(n, 3)} for pid, n in list(o["lines"].items())[:8]]
         status, body = place(api, "replay-%s-%s" % (run, oid), "client%s@instacart.test" % o["user"], "Client %s" % o["user"], lines)
         results[body.get("status") if status == 201 else "http_%s" % status] += 1
+        visit("r%s-%s" % (run, oid), lines, status == 201)
+        if a.abandon and i % a.abandon == 0:
+            visit("a%s-%s" % (run, oid), lines[:3], False)
+            results["abandoned_visit"] += 1
         if a.spike and not spiked and i >= spike_at:
             spiked = True
             print("  >>> spike: %d orders the payment service will refuse" % a.spike, flush=True)

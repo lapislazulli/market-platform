@@ -27,6 +27,23 @@ class EventPublisher:
         if err:
             log.warning("kafka delivery failed: %s", err)
 
+    def publish_delivery(self, ref: str, previous: str, status: str) -> None:
+        """Delivery progress goes to its own topic (deliveries.events), read by the data lake."""
+        if not self._bootstrap:
+            return
+        try:
+            if self._producer is None:
+                from confluent_kafka import Producer
+                self._producer = Producer({"bootstrap.servers": self._bootstrap, "enable.idempotence": True,
+                                           "acks": "all", "socket.timeout.ms": 3000, "message.timeout.ms": 8000})
+            event = {"event_id": f"{ref}:{status}", "type": "delivery_status", "order_ref": ref, "previous_status": previous,
+                     "status": status, "ts": datetime.now(timezone.utc).isoformat()}
+            self._producer.produce("deliveries.events", key=ref, value=json.dumps(event), callback=self._delivery)
+            self._producer.poll(0.02)
+        except Exception as exc:  # noqa: BLE001 - never break the request because of Kafka
+            EVENTS_PUBLISHED.labels("error").inc()
+            log.warning("could not publish delivery event for %s: %s", ref, exc)
+
     def publish_order_completed(self, ref: str, status: str, total_cents: int,
                                 lines: list[OrderLine], email: str) -> None:
         if not self._bootstrap:

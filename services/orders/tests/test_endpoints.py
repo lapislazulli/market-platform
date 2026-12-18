@@ -30,6 +30,9 @@ class StubService:
     def count_lines_for_product(self, product_id):
         return 2
 
+    def advance(self, ref, status):
+        return "paid", status
+
 
 class StubAccounts:
     """account id -> e-mail, like the Auth service lookup"""
@@ -160,3 +163,10 @@ def test_unknown_customer_account_is_refused():
     c = TestClient(create_app(order_service=OwnerAwareStub(), accounts=StubAccounts()))
     h = {"Authorization": f"Bearer {make_token('999', ['customer'])}"}
     assert c.get("/v1/orders", headers=h).status_code == 403
+
+
+def test_only_logistics_admin_and_services_move_a_delivery():
+    body = {"status": "preparing"}
+    assert client.post("/v1/orders/48500/status", json=body, headers=auth("logistics")).status_code == 200
+    assert client.post("/v1/orders/48500/status", json=body, headers=auth("analyst")).status_code == 403
+    assert client.post("/v1/orders/48500/status", json={"status": "teleported"}, headers=auth("admin")).status_code == 422

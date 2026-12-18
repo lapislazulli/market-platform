@@ -3,7 +3,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 
 from app.clients.resilient import Unavailable
 from app.exceptions.errors import DependencyUnavailable
-from app.schemas.orders import OrderIn, OrderOut, OrderSummaryOut, ProductOrderedOut, order_out
+from app.schemas.orders import OrderIn, OrderOut, OrderSummaryOut, ProductOrderedOut, StatusIn, StatusOut, order_out
 from app.security.rbac import require_roles
 from app.security.tokens import Claims
 from app.services.order_service import OrderService
@@ -57,6 +57,14 @@ def ordered_by_product(product_id: int, claims: Claims = Depends(require_roles("
     """Used by the Catalog service: a product that was ordered is archived, never deleted."""
     n = service.count_lines_for_product(product_id)
     return ProductOrderedOut(product_id=product_id, ordered=n > 0, lines=n)
+
+
+@router.post("/{ref}/status", response_model=StatusOut)
+def advance_delivery(ref: str, body: StatusIn, claims: Claims = Depends(require_roles("admin", "logistics", "service_account")),
+                     service: OrderService = Depends(get_service)):
+    """paid -> preparing -> shipped -> delivered, one step at a time. Published to Kafka (deliveries.events)."""
+    previous, status = service.advance(ref, body.status)
+    return StatusOut(reference=ref if ref.startswith("#") else f"#{ref}", previous_status=previous, status=status)
 
 
 @router.get("/{ref}", response_model=OrderOut, response_model_exclude_unset=True)

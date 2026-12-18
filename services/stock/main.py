@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field
 
 from common.app import create_app
 from common.db import connect
+from common.events import publish
 from common.security import Claims, require_roles
 from stock.waste import (HORIZON_DAYS, haversine_km, nearest_transfer_target, suggest_action, surplus_units)
 
@@ -19,6 +20,22 @@ app.state.checks["postgres"] = lambda: connect().close()
 READ = ("admin", "analyst", "logistics", "catalog_manager", "service_account")
 WRITE = ("admin", "logistics", "service_account")
 INTERNAL = ("admin", "service_account")
+
+STOCK_TOPIC = "stock.events"
+
+
+def stock_event(conn, kind: str, product_id: int, warehouse_id: int, qty: int, **extra) -> dict:
+    """Event for stock.events, with the site's fill level after the change (the lake and Spark compute fill rates from it)."""
+    site = conn.execute("SELECT used, capacity FROM inventory.warehouses WHERE id = %s", (warehouse_id,)).fetchone()
+    return {"type": kind, "product_id": product_id, "warehouse_id": warehouse_id, "qty": qty,
+            "warehouse_used": site["used"] if site else None, "warehouse_capacity": site["capacity"] if site else None, **extra}
+
+
+def send(events: list[dict]) -> None:
+    """Called after the transaction committed: an event is only published for a change that really happened."""
+    for e in events:
+        publish(STOCK_TOPIC, e["warehouse_id"], e)
+
 
 AVAILABLE_SQL = "sum(l.qty - l.reserved) FILTER (WHERE l.expires_on IS NULL OR l.expires_on >= current_date)"
 
@@ -198,13 +215,16 @@ def receive_lot(body: LotIn, claims: Claims = Depends(require_roles(*WRITE))):
                            (body.product_id, body.warehouse_id, body.qty, received, body.expires_on)).fetchone()
         conn.execute("UPDATE inventory.stock SET on_hand = on_hand + %s, updated_at = now() WHERE product_id = %s",
                      (body.qty, body.product_id))
+        ev = [stock_event(conn, "lot_received", body.product_id, body.warehouse_id, body.qty, lot_id=lot["id"],
+                          expires_on=lot["expires_on"])]
+    send(ev)
     return lot
 
 
 @app.post("/v1/inventory/lots/expire", tags=["anti-waste"])
 def expire_lots(claims: Claims = Depends(require_roles(*WRITE))):
     """Writes off the unreserved units of every lot whose best-before date has passed (run once a day)."""
-    written_off = []
+    written_off, ev = [], []
     with connect() as conn:
         for lot in conn.execute("SELECT id, product_id, warehouse_id, qty, reserved FROM inventory.stock_lots "
                                 "WHERE expires_on < current_date AND qty > reserved ORDER BY id FOR UPDATE").fetchall():
@@ -216,6 +236,8 @@ def expire_lots(claims: Claims = Depends(require_roles(*WRITE))):
             conn.execute("INSERT INTO inventory.waste_events (product_id, warehouse_id, lot_id, qty, reason) "
                          "VALUES (%s, %s, %s, %s, 'expired')", (lot["product_id"], lot["warehouse_id"], lot["id"], n))
             written_off.append({"lot_id": lot["id"], "product_id": lot["product_id"], "units": n})
+            ev.append(stock_event(conn, "lot_expired", lot["product_id"], lot["warehouse_id"], n, lot_id=lot["id"]))
+    send(ev)
     return {"lots": len(written_off), "units": sum(w["units"] for w in written_off), "details": written_off[:50]}
 
 
@@ -249,6 +271,12 @@ def lot_action(lot_id: int, body: LotAction, claims: Claims = Depends(require_ro
             reason = "transferred"
         conn.execute("INSERT INTO inventory.waste_events (product_id, warehouse_id, lot_id, qty, reason) "
                      "VALUES (%s, %s, %s, %s, %s)", (lot["product_id"], lot["warehouse_id"], lot_id, body.qty, reason))
+        if body.action == "donate":
+            ev = [stock_event(conn, "lot_donated", lot["product_id"], lot["warehouse_id"], body.qty, lot_id=lot_id)]
+        else:
+            ev = [stock_event(conn, "lot_transferred_out", lot["product_id"], lot["warehouse_id"], body.qty, lot_id=lot_id, to_warehouse_id=body.to_warehouse_id),
+                  stock_event(conn, "lot_transferred_in", lot["product_id"], body.to_warehouse_id, body.qty, lot_id=target, from_warehouse_id=lot["warehouse_id"])]
+    send(ev)
     return {"lot_id": lot_id, "action": body.action, "qty": body.qty, "new_lot_id": target}
 
 
@@ -302,6 +330,8 @@ def create_stock(body: StockIn, claims: Claims = Depends(require_roles(*INTERNAL
             _add_to_warehouse(conn, wh, body.on_hand)
             conn.execute("INSERT INTO inventory.stock_lots (product_id, warehouse_id, qty) VALUES (%s, %s, %s)",
                          (body.product_id, wh, body.on_hand))
+        ev = [stock_event(conn, "stock_line_created", body.product_id, wh, body.on_hand)]
+    send(ev)
     return {"product_id": body.product_id, "on_hand": body.on_hand, "warehouse_id": wh}
 
 
@@ -332,6 +362,8 @@ def set_on_hand(product_id: int, body: StockUpdate, claims: Claims = Depends(req
                 raise HTTPException(409, "Refused: below the reserved quantity")
         conn.execute("UPDATE inventory.stock SET on_hand = %s, updated_at = now() WHERE product_id = %s",
                      (body.on_hand, product_id))
+        ev = [stock_event(conn, "stock_adjusted", product_id, cur["warehouse_id"], abs(delta) or 0, delta=delta)] if delta else []
+    send(ev)
     return {"product_id": product_id, "on_hand": body.on_hand}
 
 
@@ -341,10 +373,13 @@ def delete_stock(product_id: int, claims: Claims = Depends(require_roles(*INTERN
         cur = _stock_row(conn, product_id, lock=True)
         if cur["reserved"] > 0:
             raise HTTPException(409, "Stock is reserved by pending orders")
+        ev = []
         for lot in conn.execute("SELECT warehouse_id, sum(qty)::int AS n FROM inventory.stock_lots WHERE product_id = %s "
                                 "GROUP BY warehouse_id", (product_id,)).fetchall():
             _add_to_warehouse(conn, lot["warehouse_id"], -lot["n"])
+            ev.append(stock_event(conn, "stock_line_deleted", product_id, lot["warehouse_id"], lot["n"]))
         conn.execute("DELETE FROM inventory.stock WHERE product_id = %s", (product_id,))  # lots cascade
+    send(ev)
     return {"deleted": product_id}
 
 
@@ -378,6 +413,10 @@ def reserve(body: MoveIn, claims: Claims = Depends(require_roles(*INTERNAL))):
                          (move["id"], lot_id, n))
         conn.execute("UPDATE inventory.stock SET reserved = reserved + %s, updated_at = now() WHERE product_id = %s",
                      (body.qty, body.product_id))
+        wh = {r["id"]: r["warehouse_id"] for r in conn.execute("SELECT id, warehouse_id FROM inventory.stock_lots WHERE id = ANY(%s)",
+                                                               ([i for i, _ in taken],)).fetchall()}
+        ev = [stock_event(conn, "stock_reserved", body.product_id, wh[i], n, lot_id=i, order_ref=body.order_ref) for i, n in taken]
+    send(ev)
     return {"status": "reserved", "product_id": body.product_id, "qty": body.qty,
             "lots": [{"lot_id": i, "qty": n} for i, n in taken]}
 
@@ -418,4 +457,7 @@ def release(body: MoveIn, claims: Claims = Depends(require_roles(*INTERNAL))):
         if need > 0 or not row:
             conn.rollback()
             raise HTTPException(409, "Nothing reserved to release")
+        home = conn.execute("SELECT warehouse_id FROM inventory.stock WHERE product_id = %s", (body.product_id,)).fetchone()
+        ev = [stock_event(conn, "stock_released", body.product_id, home["warehouse_id"], body.qty, order_ref=body.order_ref)]
+    send(ev)
     return {"status": "released", "product_id": body.product_id, "qty": body.qty}

@@ -50,6 +50,22 @@ async function gql(query, variables) {
   return data.data;
 }
 
+// ---------------------------------------------------------------- site events (tracking service -> kafka clicks.events)
+// random visit id kept in the browser, no personal data; sent in small batches
+const SID = localStorage.getItem('mk_sid') || (() => { const v = crypto.randomUUID().replace(/-/g, ''); localStorage.setItem('mk_sid', v); return v; })();
+const EVQ = [];
+function track(type, extra = {}) {
+  EVQ.push({ type, session_id: SID, ts: new Date().toISOString(), ...extra });
+  if (EVQ.length >= 20 || type === 'checkout') flushEvents();
+}
+function flushEvents() {
+  if (!EVQ.length) return;
+  const events = EVQ.splice(0, 50), headers = { 'Content-Type': 'application/json' };
+  if (S.token) headers.Authorization = 'Bearer ' + S.token;
+  fetch(API + '/v1/events', { method: 'POST', headers, body: JSON.stringify({ events }), keepalive: true }).catch(() => {});
+}
+setInterval(flushEvents, 3000);
+addEventListener('pagehide', flushEvents);
 // ---------------------------------------------------------------- session
 async function login(email, password) {
   const { status, data } = await api('POST', '/v1/auth/login', { email, password });
@@ -90,6 +106,7 @@ async function load(tab) {
     if (tab === 'myorders' || tab === 'orders') d.orders = (await api('GET', '/v1/orders?limit=50')).data || [];
     if (tab === 'overview') {
       d.summary = (await api('GET', '/v1/dashboard/summary')).data;
+      if (!d.warehouses) { const r = await api('GET', '/v1/warehouses'); d.warehouses = r.status === 200 ? r.data : []; }
       d.names = d.names || Object.fromEntries((await gql('{ products(includeArchived: true, limit: 500) { productId name } }')).products.map(p => [p.productId, p.name]));
     }
     if (tab === 'catalog') d.catalog = (await gql('{ products(includeArchived: true, limit: 300) { productId name category priceCents effectivePriceCents discountPercent status attributes } }')).products;
@@ -179,7 +196,8 @@ function viewOverview() {
   if (!d) return '<div class="card">Chargement…</div>';
   const pm = d.orders_per_minute || [], max = Math.max(1, ...pm.map(m => m.orders));
   const bars = pm.map(m => `<div class="bar" title="${m.minute} : ${m.orders} commandes, ${m.payment_failed} paiements refusés"><b style="height:${Math.round(110 * (m.orders - m.payment_failed) / max)}px"></b>${m.payment_failed ? `<b class="f" style="height:${Math.round(110 * m.payment_failed / max)}px;border-radius:0"></b>` : ''}${esc(m.minute)}</div>`).join('');
-  const pipe = d.pipeline || {}, w = d.waste || {};
+  const pipe = d.pipeline || {}, w = d.waste || {}, t = d.traffic || {};
+  const whName = id => ((S.data.warehouses || []).find(x => x.id === id) || {}).name || 'Site ' + id;
   const fresh = d.data_freshness ? Math.round((Date.now() - new Date(d.data_freshness)) / 1000) : null;
   return `
     <div class="grid kpis">
@@ -191,6 +209,13 @@ function viewOverview() {
     <div class="grid two">
       <div class="grid" style="align-content:start">
         <div class="card"><h2>Commandes par minute <small>rouge = paiements refusés</small></h2><div class="bars">${bars || '<p class="empty">Pas encore de données : lancez make replay</p>'}</div></div>
+        <div class="card"><h2>Parcours sur le site aujourd'hui <small>topic clicks.events → Spark</small></h2><table class="tbl">
+          <tr><td>Pages vues</td><td class="mono">${(t.page_views ?? 0).toLocaleString('fr-FR')}</td></tr>
+          <tr><td>Produits consultés</td><td class="mono">${(t.product_views ?? 0).toLocaleString('fr-FR')}</td></tr>
+          <tr><td>Ajouts au panier</td><td class="mono">${(t.add_to_cart ?? 0).toLocaleString('fr-FR')}</td></tr>
+          <tr><td>Paniers validés</td><td class="mono">${(t.checkouts ?? 0).toLocaleString('fr-FR')}</td></tr>
+          <tr><td>Conversion (visites avec panier)</td><td class="mono">${t.conversion_pct ?? '—'} %</td></tr>
+          <tr><td>Paniers abandonnés</td><td class="mono">${t.abandoned_carts ?? 0}</td></tr></table></div>
         <div class="card"><h2>Produits en tension de stock</h2><div class="scroll"><table class="tbl"><thead><tr><th>Produit</th><th>Disponible</th><th>Prochaine DLC</th><th>Site</th></tr></thead><tbody>
           ${(d.low_stock || []).map(s => `<tr><td>${esc((S.data.names || {})[s.product_id] || '#' + s.product_id)}</td><td class="mono">${s.available}</td><td>${s.next_expiry || '—'}</td><td>${esc(s.warehouse)}</td></tr>`).join('')}</tbody></table></div></div>
       </div>
@@ -198,6 +223,8 @@ function viewOverview() {
         <div class="card"><h2>Alertes temps réel</h2><div class="list">
           ${(d.alerts || []).map(a => `<div class="it"><span class="dot" style="background:${a.severity === 'critical' ? '#DC2626' : '#B45309'};margin-top:5px"></span><div>${esc(a.message)}<small>${esc(a.kind)} · ${new Date(a.window_start).toLocaleTimeString('fr-FR')}</small></div></div>`).join('') || '<p class="empty">Aucune alerte.</p>'}
         </div></div>
+        <div class="card"><h2>Remplissage des sites <small>topic stock.events → Spark</small></h2><table class="tbl">
+          ${(d.warehouses_live || []).slice(0, 6).map(x => `<tr><td>${esc(whName(x.warehouse_id))}</td><td class="mono"${x.fill_pct > 90 ? ' style="color:#DC2626"' : ''}>${x.fill_pct} %</td></tr>`).join('') || '<tr><td class="empty">Aucun mouvement de stock reçu.</td></tr>'}</table></div>
         <div class="card"><h2>Pipeline Kafka → Spark</h2><table class="tbl">
           <tr><td>Retard (messages)</td><td class="mono">${pipe.lag_messages ?? '—'}</td></tr>
           <tr><td>Durée du dernier batch</td><td class="mono">${pipe.batch_ms ?? '—'} ms</td></tr>
@@ -394,12 +421,14 @@ function drawMap() {
 }
 
 async function go(tab) {
+  if (tab !== S.tab || !go.started) track('page_view', { page: tab }); go.started = true;
   S.tab = tab; clearInterval(S.timer);
   render(); await load(tab); render();
   if (tab === 'overview') S.timer = setInterval(async () => { await load('overview'); if (S.tab === 'overview') render(); }, 5000);
 }
 
 async function showWhere(id) {
+  track('product_view', { product_id: +id });
   const pos = S.pos || [48.8566, 2.3522];
   try {
     const res = await gql('query($i: Int!, $a: Float, $o: Float) { availability(productId: $i, lat: $a, lon: $o) { name city distanceKm available nextExpiry } }', { i: +id, a: pos[0], o: pos[1] });
@@ -411,7 +440,7 @@ async function checkout() {
   if (!S.token) { S.loginOpen = true; return render(); }
   const lines = Object.entries(S.cart).map(([id, l]) => ({ product_id: +id, qty: l.qty }));
   const { status, data } = await api('POST', '/v1/orders', { customer: { email: S.email, full_name: S.email.split('@')[0] }, lines }, { 'Idempotency-Key': 'web-' + crypto.randomUUID() });
-  if (status === 201) { S.cart = {}; toast(`Commande ${data.reference} : ${(STATUS[data.status] || [data.status])[0]} (${EUR(data.total_cents)})`, data.status !== 'paid'); go(isCustomer() ? 'myorders' : 'shop'); }
+  if (status === 201) { track('checkout'); S.cart = {}; toast(`Commande ${data.reference} : ${(STATUS[data.status] || [data.status])[0]} (${EUR(data.total_cents)})`, data.status !== 'paid'); go(isCustomer() ? 'myorders' : 'shop'); }
   else toast((data && data.detail) || 'Commande refusée (' + status + ')', true);
 }
 
@@ -433,8 +462,8 @@ document.addEventListener('click', async ev => {
   if (a === 'openLogin') { S.loginOpen = true; S.registering = false; return render(); }
   if (a === 'closeLogin') { S.loginOpen = false; return render(); }
   if (a === 'logout') return logout();
-  if (a === 'add') { const l = S.cart[id] || { name: b.dataset.name, qty: 0 }; l.qty = Math.min(l.qty + 1, 9); S.cart[id] = l; toast('Ajouté : ' + l.name); return render(); }
-  if (a === 'rm') { delete S.cart[id]; return render(); }
+  if (a === 'add') { const l = S.cart[id] || { name: b.dataset.name, qty: 0 }; l.qty = Math.min(l.qty + 1, 9); S.cart[id] = l; track('add_to_cart', { product_id: +id, qty: 1 }); toast('Ajouté : ' + l.name); return render(); }
+  if (a === 'rm') { track('remove_from_cart', { product_id: +id, qty: S.cart[id].qty }); delete S.cart[id]; return render(); }
   if (a === 'checkout') return checkout();
   if (a === 'where') return showWhere(id);
   if (a === 'locate') return navigator.geolocation ? navigator.geolocation.getCurrentPosition(p => { S.pos = [p.coords.latitude, p.coords.longitude]; go('shop'); }, () => toast('Position refusée', true)) : null;
@@ -473,7 +502,7 @@ document.addEventListener('submit', ev => {
 });
 let qTimer;
 document.addEventListener('input', ev => {
-  if (ev.target.id === 'cq') { S.cq = ev.target.value; const pos = ev.target.selectionStart; render(); const el = $('#cq'); el.focus(); el.setSelectionRange(pos, pos); return; } if (ev.target.id === 'q') { S.q = ev.target.value; clearTimeout(qTimer); qTimer = setTimeout(() => go('shop'), 350); } });
+  if (ev.target.id === 'cq') { S.cq = ev.target.value; const pos = ev.target.selectionStart; render(); const el = $('#cq'); el.focus(); el.setSelectionRange(pos, pos); return; } if (ev.target.id === 'q') { S.q = ev.target.value; clearTimeout(qTimer); qTimer = setTimeout(() => { if (S.q.trim()) track('search', { query: S.q.trim().slice(0, 80) }); go('shop'); }, 350); } });
 document.addEventListener('keydown', ev => { if (ev.key === 'Escape' && S.modal) { S.modal = null; S.errors = {}; render(); } });
 document.addEventListener('change', ev => {
   if (ev.target.id === 'showArchived') { S.showArchived = ev.target.checked; return render(); } if (ev.target.id === 'cat') { S.cat = ev.target.value; go('shop'); } });

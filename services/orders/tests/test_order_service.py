@@ -108,3 +108,26 @@ def test_customer_sees_only_their_own_orders_and_cannot_open_others():
     with pytest.raises(NotYourOrder):
         svc.get(other.reference, owner_email="lea@example.test")
     assert svc.get(other.reference).reference == other.reference                                              # staff: any
+
+
+def test_delivery_moves_one_step_at_a_time_and_is_published():
+    from app.exceptions.errors import DeliveryStepRefused, OrderNotFound
+    svc, p = build()
+    ref = svc.create("a@b.test", "Lea", lines((3, 1)), "k-del").order.reference
+    with pytest.raises(DeliveryStepRefused):
+        svc.advance(ref, "delivered")
+    for step in ("preparing", "shipped", "delivered"):
+        assert svc.advance(ref, step)[1] == step
+    assert [e[1] for e in p["events"].published if e[1].startswith("delivery:")] == ["delivery:preparing", "delivery:shipped", "delivery:delivered"]
+    with pytest.raises(DeliveryStepRefused):
+        svc.advance(ref, "preparing")
+    with pytest.raises(OrderNotFound):
+        svc.advance("#1", "preparing")
+
+
+def test_a_failed_payment_order_cannot_be_shipped():
+    from app.exceptions.errors import DeliveryStepRefused
+    svc, _ = build()
+    ref = svc.create("a@b.test", "Lea", lines((6, 3)), "k-fail-del").order.reference
+    with pytest.raises(DeliveryStepRefused):
+        svc.advance(ref, "preparing")

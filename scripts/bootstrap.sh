@@ -31,10 +31,12 @@ docker exec -i market-postgres psql -q -v ON_ERROR_STOP=1 -U "$POSTGRES_SUPERUSE
 docker exec -i market-mongodb mongosh -u "$MONGO_INITDB_ROOT_USERNAME" -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin "$MONGO_DB" --quiet \
   < volet1-storage/mongodb/scripts/seed.js | grep "\[seed\]" || exit 1
 
-step "4/8 kafka topic, spark streaming job, postgres replica"
+step "4/8 kafka topics, spark streaming job, postgres replica"
 for _ in $(seq 1 30); do docker exec market-kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list >/dev/null 2>&1 && break; sleep 2; done
-docker exec market-kafka /opt/kafka/bin/kafka-topics.sh --create --if-not-exists --topic orders.events --bootstrap-server localhost:9092 \
-  --partitions 3 --replication-factor 1 >/dev/null && echo "   topic orders.events (3 partitions)"
+for t in orders.events clicks.events stock.events deliveries.events; do
+  docker exec market-kafka /opt/kafka/bin/kafka-topics.sh --create --if-not-exists --topic "$t" --bootstrap-server localhost:9092 \
+    --partitions 3 --replication-factor 1 >/dev/null && echo "   topic $t (3 partitions)"
+done
 docker compose --profile streaming --profile ha up -d --build streaming postgres-replica || exit 1
 wait_healthy market-postgres-replica
 

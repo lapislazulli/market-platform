@@ -37,7 +37,18 @@ def summary(claims: Claims = Depends(require_roles("admin", "catalog_manager", "
         alerts = conn.execute("SELECT kind, severity, message, window_start FROM analytics.alerts "
                               "ORDER BY created_at DESC LIMIT 10").fetchall()
         pipe = conn.execute("SELECT batch_id, at, input_rows, processed_rate, batch_ms, lag_messages "
-                            "FROM analytics.pipeline_progress ORDER BY batch_id DESC LIMIT 1").fetchone()
+                            "FROM analytics.pipeline_progress WHERE query_name = 'orders' ORDER BY batch_id DESC LIMIT 1").fetchone()
+        clicks = conn.execute(
+            "SELECT COALESCE(sum(page_views),0)::int AS page_views, COALESCE(sum(product_views),0)::int AS product_views, "
+            "COALESCE(sum(add_to_cart),0)::int AS add_to_cart, COALESCE(sum(checkouts),0)::int AS checkouts "
+            "FROM analytics.clicks_minute WHERE window_start >= date_trunc('day', now())").fetchone()
+        carts = conn.execute(
+            "SELECT count(*) FILTER (WHERE items_added > 0)::int AS with_cart, "
+            "count(*) FILTER (WHERE items_added > 0 AND checked_out)::int AS converted, "
+            "count(*) FILTER (WHERE items_added > 0 AND NOT checked_out)::int AS abandoned "
+            "FROM analytics.cart_sessions WHERE session_end >= date_trunc('day', now())").fetchone()
+        fill = conn.execute("SELECT warehouse_id, fill_pct::float AS fill_pct, updated_at FROM analytics.warehouse_fill_live "
+                            "ORDER BY fill_pct DESC").fetchall()
 
     items = stock_get("/v1/inventory")
     risk = stock_get("/v1/inventory/at-risk?days=3&limit=500")
@@ -55,7 +66,11 @@ def summary(claims: Claims = Depends(require_roles("admin", "catalog_manager", "
         "alerts": alerts,
         "waste": {"lots_at_risk_3_days": len(risk) if risk is not None else None,
                   "last_30_days": waste["by_reason"] if waste else None},
+        "traffic": {**clicks,
+                    "conversion_pct": round(100 * carts["converted"] / carts["with_cart"], 1) if carts["with_cart"] else None,
+                    "abandoned_carts": carts["abandoned"]},
+        "warehouses_live": fill,
         "pipeline": pipe,
         "data_freshness": kpi["last_update"],
-        "source": "kafka -> spark structured streaming -> analytics.kpi_minute",
+        "source": "kafka (orders, clicks, stock events) -> spark structured streaming -> analytics schema",
     }

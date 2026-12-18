@@ -70,6 +70,14 @@ class OrdersRepository:
             raise IdempotencyConflict() from exc
         return OrderKey(id=order["id"], created_at=order["created_at"], reference=ref)
 
+    def key_and_status(self, reference: str):
+        with connect() as conn:
+            row = conn.execute("SELECT id, created_at, reference, status FROM orders.orders WHERE reference = %s",
+                               (reference,)).fetchone()
+        if not row:
+            return None, None
+        return OrderKey(id=row["id"], created_at=row["created_at"], reference=row["reference"]), row["status"]
+
     def set_status(self, key: OrderKey, status: str) -> None:
         with connect() as conn:
             conn.execute("UPDATE orders.orders SET status = %s WHERE id = %s AND created_at = %s",

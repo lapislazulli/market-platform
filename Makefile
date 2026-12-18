@@ -39,7 +39,7 @@ seed: ## Re-apply Volet 1 seed data (idempotent)
 	docker exec -i market-mongodb mongosh -u $(MONGO_INITDB_ROOT_USERNAME) -p $(MONGO_INITDB_ROOT_PASSWORD) --authenticationDatabase admin $(MONGO_DB) < volet1-storage/mongodb/scripts/seed.js
 
 build: ## Rebuild and start the microservices + gateway
-	docker compose up -d --build auth stock payment catalog orders gateway
+	docker compose up -d --build auth stock payment catalog orders dashboard tracking gateway
 
 token: ## Print a JWT: make token EMAIL=admin@market.test
 	@curl -s -X POST http://localhost:8000/v1/auth/login -H 'Content-Type: application/json' \
@@ -49,9 +49,9 @@ explain: ## Run the EXPLAIN before/after-index demo
 	docker exec -i market-postgres psql -U $(POSTGRES_SUPERUSER) -d $(POSTGRES_DB) < volet1-storage/postgres/scripts/explain_demo.sql
 
 docs-up: ## Rebuild + publish service ports (dev) and open the interactive API docs in the browser
-	docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build auth stock payment catalog orders gateway
+	docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build auth stock payment catalog orders dashboard tracking gateway
 	@sleep 8
-	@open http://localhost:8101/docs http://localhost:8102/docs http://localhost:8103/docs http://localhost:8104/docs http://localhost:8105/v1/graphql
+	@open http://localhost:8101/docs http://localhost:8102/docs http://localhost:8103/docs http://localhost:8104/docs http://localhost:8105/v1/graphql http://localhost:8106/docs http://localhost:8107/docs
 
 migrate: ## Apply the anti-waste / geolocation / customer-role migrations to an EXISTING database
 	docker exec -i market-postgres psql -v ON_ERROR_STOP=1 -U $(POSTGRES_SUPERUSER) -d $(POSTGRES_DB) < volet1-storage/postgres/init/21_stock_lots.sql
@@ -62,8 +62,9 @@ load-data: ## Load real products (Open Food Facts) and store locations, with sto
 	python3 loaders/load_stores.py
 	python3 loaders/load_openfoodfacts.py
 
-topics: ## Create the kafka topic (3 partitions)
-	docker exec market-kafka /opt/kafka/bin/kafka-topics.sh --create --if-not-exists --topic orders.events --bootstrap-server localhost:9092 --partitions 3 --replication-factor 1
+topics: ## Create the kafka topics (3 partitions each)
+	for t in orders.events clicks.events stock.events deliveries.events; do \
+	  docker exec market-kafka /opt/kafka/bin/kafka-topics.sh --create --if-not-exists --topic $$t --bootstrap-server localhost:9092 --partitions 3 --replication-factor 1; done
 
 streaming: ## Start kafka and the spark streaming job
 	docker compose up -d kafka

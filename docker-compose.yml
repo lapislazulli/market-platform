@@ -226,6 +226,7 @@ services:
       <<: *svc-common
       DB_USER: inventory_svc
       DB_PASSWORD: ${INVENTORY_DB_PASSWORD}
+      KAFKA_BOOTSTRAP: kafka:19092
     depends_on: { postgres: { condition: service_healthy } }
     healthcheck: *svc-health
 
@@ -281,6 +282,17 @@ services:
       DB_PASSWORD: ${ANALYTICS_DB_PASSWORD}
       STOCK_URL: http://stock:8000
     depends_on: { postgres: { condition: service_healthy } }
+    healthcheck: *svc-health
+
+  # site events (page views, carts) -> kafka clicks.events. No database.
+  tracking:
+    build: { context: ./services, args: { SERVICE: tracking } }
+    container_name: market-tracking
+    restart: unless-stopped
+    environment:
+      <<: *svc-common
+      KAFKA_BOOTSTRAP: kafka:19092
+    depends_on: [kafka]
     healthcheck: *svc-health
 
   gateway:

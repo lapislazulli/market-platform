@@ -99,6 +99,41 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '422': { $ref: '#/components/responses/ValidationError' }
+  /v1/orders/{ref}/status:
+    post:
+      tags: [orders]
+      summary: Faire avancer la livraison
+      description: |
+        Rôles : admin, logistics, service_account. Étapes autorisées : paid → preparing → shipped → delivered (une étape à la fois).
+        Chaque changement est publié dans Kafka (topic deliveries.events).
+      parameters:
+        - { name: ref, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status]
+              properties:
+                status: { type: string, enum: [preparing, shipped, delivered] }
+      responses:
+        '200':
+          description: Statut changé
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [reference, previous_status, status]
+                properties:
+                  reference: { type: string }
+                  previous_status: { type: string }
+                  status: { type: string }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationError' }
 components:
   securitySchemes:
     bearerAuth: { type: http, scheme: bearer, bearerFormat: JWT }
@@ -175,7 +210,7 @@ components:
       description: Commande inconnue
       content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
     Conflict:
-      description: Stock insuffisant, commande annulée
+      description: Stock insuffisant (commande annulée) ou étape de livraison non autorisée
       content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
     ValidationError:
       description: Requête invalide, produit inconnu ou archivé

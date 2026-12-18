@@ -4,12 +4,15 @@ from dataclasses import dataclass
 
 from app.clients.payment_client import PaymentResult
 from app.clients.resilient import Unavailable
-from app.exceptions.errors import (DependencyUnavailable, IdempotencyConflict, NotYourOrder, OrderNotFound,
+from app.exceptions.errors import (DeliveryStepRefused, DependencyUnavailable, IdempotencyConflict, NotYourOrder, OrderNotFound,
                                    ProductArchived, ProductNotFound, StockRefused)
 from app.models.tables import Order, OrderKey, OrderLine, OrderSummary
 from app.schemas.orders import LineIn
 
 log = logging.getLogger("orders")
+
+# delivery steps: one at a time, in this order
+NEXT_STEP = {"paid": "preparing", "preparing": "shipped", "shipped": "delivered"}
 
 
 @dataclass
@@ -89,6 +92,19 @@ class OrderService:
                 log.error("COMPENSATION FAILED for %s product %s - manual action needed", key.reference, line.product_id)
         self.repo.set_status(key, status)
         self.events.publish_order_completed(key.reference, status, total, lines, email)
+
+    # delivery
+    def advance(self, ref: str, status: str) -> tuple[str, str]:
+        ref = ref if ref.startswith("#") else f"#{ref}"
+        key, current = self.repo.key_and_status(ref)
+        if key is None:
+            raise OrderNotFound("Order not found")
+        if NEXT_STEP.get(current) != status:
+            raise DeliveryStepRefused(f"Order {ref} is '{current}': the next step is "
+                                      f"'{NEXT_STEP.get(current, 'none')}', not '{status}'")
+        self.repo.set_status(key, status)
+        self.events.publish_delivery(ref, current, status)
+        return current, status
 
     # reads
     def get(self, ref: str, owner_email: str | None = None) -> Order:

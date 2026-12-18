@@ -1,6 +1,8 @@
 """API inputs and outputs (Pydantic). They define the REST contract of /v1/orders."""
 from datetime import datetime
 
+from typing import Literal
+
 from pydantic import BaseModel, Field
 
 from app.models.tables import Order
@@ -19,6 +21,16 @@ class CustomerIn(BaseModel):
 class OrderIn(BaseModel):
     customer: CustomerIn
     lines: list[LineIn] = Field(min_length=1, max_length=50)
+
+
+class StatusIn(BaseModel):
+    status: Literal["preparing", "shipped", "delivered"]
+
+
+class StatusOut(BaseModel):
+    reference: str
+    previous_status: str
+    status: str
 
 
 class LineOut(BaseModel):

@@ -4,6 +4,7 @@ import json
 import os
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 
 import pytest
@@ -34,7 +35,7 @@ def inline(doc, node):
     return node
 
 
-CONTRACTS = {s: load(s) for s in ("auth", "orders", "stock", "payment", "dashboard")}
+CONTRACTS = {s: load(s) for s in ("auth", "orders", "stock", "payment", "dashboard", "tracking")}
 
 
 def call(method, url, body=None, token=None, headers=None):
@@ -73,7 +74,7 @@ def check(service, method, template, status, body):
         assert not errors, "%s %s (%s): %s at %s" % (method, template, status, errors[0].message, list(errors[0].path))
 
 
-ADMIN, ANALYST, CATALOG = "admin@market.test", "analyst@market.test", "catalog@market.test"
+ADMIN, ANALYST, CATALOG, LOGISTICS = "admin@market.test", "analyst@market.test", "catalog@market.test", "logistics@market.test"
 G = GATEWAY
 CASES = [  # (service, method, url, path template, user or None, body, extra headers)
     ("auth", "POST", G + "/v1/auth/login", "/v1/auth/login", None, {"email": ADMIN, "password": PASSWORD}, None),
@@ -107,6 +108,15 @@ CASES = [  # (service, method, url, path template, user or None, body, extra hea
     ("payment", "GET", PAYMENT + "/v1/payments/NOPE", "/v1/payments/{order_ref}", ADMIN, None, None),
     ("dashboard", "GET", G + "/v1/dashboard/summary", "/v1/dashboard/summary", ANALYST, None, None),
     ("dashboard", "GET", G + "/v1/dashboard/summary", "/v1/dashboard/summary", "customer@market.test", None, None),
+    ("orders", "POST", G + "/v1/orders/99999999/status", "/v1/orders/{ref}/status", LOGISTICS, {"status": "preparing"}, None),
+    ("orders", "POST", G + "/v1/orders/48291/status", "/v1/orders/{ref}/status", ANALYST, {"status": "preparing"}, None),
+    ("orders", "POST", G + "/v1/orders/48291/status", "/v1/orders/{ref}/status", LOGISTICS, {"status": "lost"}, None),
+    ("tracking", "POST", G + "/v1/events", "/v1/events", None,
+     {"events": [{"type": "page_view", "session_id": "contract-test", "page": "shop"}, {"type": "add_to_cart", "session_id": "contract-test", "product_id": 3, "qty": 1}]}, None),
+    ("tracking", "POST", G + "/v1/events", "/v1/events", None, {"events": [{"type": "nope", "session_id": "contract-test"}]}, None),
+    ("tracking", "POST", G + "/v1/events", "/v1/events", None, {"events": []}, None),
+    ("tracking", "POST", G + "/v1/events", "/v1/events", None, {"events": [{"type": "page_view", "session_id": "contract-test"}]},
+     {"Authorization": "Bearer not.a.token"}),
 ]
 
 
@@ -116,6 +126,17 @@ def test_response_matches_contract(case):
     time.sleep(0.06)                                       # stay under the gateway rate limit
     status, data = call(method, url, body, token(user) if user else None, headers)
     check(service, method, template, status, data)
+
+
+def test_delivery_steps_match_the_contract():
+    st, order = call("POST", G + "/v1/orders", {"customer": {"email": "contract@example.test", "full_name": "Contract Test"},
+                                                 "lines": [{"product_id": 3, "qty": 1}]}, token(ADMIN), {"Idempotency-Key": "contract-d-%d" % time.time()})
+    assert st == 201 and order["status"] == "paid", order
+    url = G + "/v1/orders/%s/status" % urllib.parse.quote(order["reference"], safe="")
+    for status in ("shipped", "preparing"):               # skipping a step is 409, the next step is 200
+        st, body = call("POST", url, {"status": status}, token(LOGISTICS))
+        check("orders", "POST", "/v1/orders/{ref}/status", st, body)
+        assert st == (409 if status == "shipped" else 200), (status, st, body)
 
 
 def test_no_token_is_401_with_the_contract_error_shape():

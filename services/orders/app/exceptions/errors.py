@@ -30,6 +30,10 @@ class StockRefused(DomainError):
     status_code, code = 409, "stock_refused"
 
 
+class DeliveryStepRefused(DomainError):
+    status_code, code = 409, "delivery_step_refused"
+
+
 class DependencyUnavailable(DomainError):
     status_code, code = 503, "dependency_unavailable"
 
