@@ -79,6 +79,15 @@ def main():
                                            and w["updated_at"] != old), None), 60)
     check("the site's fill rate is refreshed from stock.events", live, old)
     check("stock.events carries the lot", kafka_has("stock.events", '"lot_id": %d' % lot["id"]) if st == 201 else False)
+    print("\n== Stock-out coming -> low_stock alert")
+    _, res = admin.graphql('mutation { createProduct(input: {name: "TEST stock-out", category: "Boissons", priceCents: 150, initialStock: 0}) { productId } }')
+    pid = res["data"]["createProduct"]["productId"]
+    st, _ = admin.call("POST", "/v1/inventory/lots", {"product_id": pid, "warehouse_id": wh["id"], "qty": 4,
+                                                       "expires_on": (date.today() + timedelta(days=20)).isoformat()})
+    check("a lot of only 4 units is received (201)", st == 201, st)
+    al = wait("low stock alert", lambda: [a for a in summary()["alerts"] if a["kind"] == "low_stock_%d" % pid], 60)
+    check("a low_stock alert appears in the dashboard (4 units left, threshold 15)", al)
+    admin.graphql("mutation($i: Int!) { archiveProduct(productId: $i) { productId } }", {"i": pid})
     print("\n== Delivery status -> deliveries.events")
     _, paid = logistics.call("GET", "/v1/orders?status=paid&limit=1")
     if not paid:

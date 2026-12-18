@@ -33,7 +33,7 @@ components:
     Summary:
       type: object
       required: [orders_today, revenue_cents, avg_basket_cents, payment_failed_today, cancelled_today, stockout_rate_pct,
-                 low_stock, orders_per_minute, alerts, waste, pipeline, data_freshness, source, traffic, warehouses_live]
+                 low_stock, orders_per_minute, alerts, waste, pipeline, data_freshness, source, traffic, warehouses_live, orders_per_hour]
       properties:
         orders_today: { type: integer, minimum: 0 }
         revenue_cents: { type: integer, minimum: 0 }
@@ -59,13 +59,23 @@ components:
               orders: { type: integer }
               payment_failed: { type: integer }
               cancelled: { type: integer }
+        orders_per_hour:
+          description: commandes et chiffre d'affaires de chaque heure du jour (heure de Paris), depuis analytics.kpi_minute
+          type: array
+          items:
+            type: object
+            required: [hour, orders, revenue_cents]
+            properties:
+              hour: { type: string, examples: ['14'] }
+              orders: { type: integer, minimum: 0 }
+              revenue_cents: { type: integer, minimum: 0 }
         alerts:
           type: array
           items:
             type: object
             required: [kind, severity, message, window_start]
             properties:
-              kind: { type: string, examples: [payment_failures, order_spike] }
+              kind: { type: string, examples: [payment_failures, order_spike, abandoned_carts, low_stock_12, warehouse_full_3] }
               severity: { type: string, enum: [info, warning, critical] }
               message: { type: string }
               window_start: { type: string, format: date-time }

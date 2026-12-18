@@ -34,6 +34,10 @@ def summary(claims: Claims = Depends(require_roles("admin", "catalog_manager", "
         per_minute = conn.execute(
             "SELECT to_char(window_start, 'HH24:MI') AS minute, orders, payment_failed, cancelled FROM analytics.kpi_minute "
             "ORDER BY window_start DESC LIMIT 15").fetchall()[::-1]
+        per_hour = conn.execute(
+            "SELECT to_char(date_trunc('hour', window_start), 'HH24') AS hour, sum(orders)::int AS orders, "
+            "sum(revenue_cents)::bigint AS revenue_cents FROM analytics.kpi_minute WHERE window_start >= date_trunc('day', now()) "
+            "GROUP BY 1 ORDER BY 1").fetchall()
         alerts = conn.execute("SELECT kind, severity, message, window_start FROM analytics.alerts "
                               "ORDER BY created_at DESC LIMIT 10").fetchall()
         pipe = conn.execute("SELECT batch_id, at, input_rows, processed_rate, batch_ms, lag_messages "
@@ -63,6 +67,7 @@ def summary(claims: Claims = Depends(require_roles("admin", "catalog_manager", "
         "stockout_rate_pct": round(100 * sum(1 for i in items if i["available"] <= 0) / len(items), 1) if items else None,
         "low_stock": [i for i in items if i["available"] <= LOW_STOCK_UNITS][:5] if items else None,
         "orders_per_minute": per_minute,
+        "orders_per_hour": per_hour,
         "alerts": alerts,
         "waste": {"lots_at_risk_3_days": len(risk) if risk is not None else None,
                   "last_30_days": waste["by_reason"] if waste else None},

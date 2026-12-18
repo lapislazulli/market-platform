@@ -27,8 +27,11 @@ STOCK_TOPIC = "stock.events"
 def stock_event(conn, kind: str, product_id: int, warehouse_id: int, qty: int, **extra) -> dict:
     """Event for stock.events, with the site's fill level after the change (the lake and Spark compute fill rates from it)."""
     site = conn.execute("SELECT used, capacity FROM inventory.warehouses WHERE id = %s", (warehouse_id,)).fetchone()
+    avail = conn.execute(f"SELECT COALESCE({AVAILABLE_SQL}, 0)::int AS n FROM inventory.stock_lots l WHERE l.product_id = %s",
+                         (product_id,)).fetchone()   # sellable units of the product, every site (Spark: stock-out alert)
     return {"type": kind, "product_id": product_id, "warehouse_id": warehouse_id, "qty": qty,
-            "warehouse_used": site["used"] if site else None, "warehouse_capacity": site["capacity"] if site else None, **extra}
+            "warehouse_used": site["used"] if site else None, "warehouse_capacity": site["capacity"] if site else None,
+            "product_available": avail["n"], **extra}
 
 
 def send(events: list[dict]) -> None:

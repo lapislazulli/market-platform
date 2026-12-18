@@ -2,7 +2,7 @@
   orders   orders.events -> orders and revenue per minute, alerts payment_failures and order_spike
   clicks   clicks.events -> site traffic per minute
   carts    clicks.events -> one row per visit (session window), alert abandoned_carts
-  stock    stock.events  -> latest fill rate of each site, alert warehouse_full above 90 %
+  stock    stock.events  -> latest fill rate of each site, alert warehouse_full above 90 %, alert low_stock when a product nears stock-out
 """
 import os
 import time
@@ -18,6 +18,10 @@ SPIKE_ORDERS = int(os.environ.get("ALERT_SPIKE_ORDERS", "150"))
 ABANDON_MIN = int(os.environ.get("ALERT_ABANDONED_MIN", "5"))    # abandoned carts ending in the same minute
 SESSION_GAP = os.environ.get("SESSION_GAP", "2 minutes")         # a visit ends after this much inactivity
 FULL_PCT = float(os.environ.get("ALERT_FULL_PCT", "90"))
+LOW_UNITS = int(os.environ.get("ALERT_LOW_UNITS", "15"))          # same threshold as the dashboard's low-stock list
+TRIGGER = os.environ.get("TRIGGER", "5 seconds")
+# logistics needs the fill rate on screen in under 5 s (brief): its query runs every second, the others every 5 s
+STOCK_TRIGGER = os.environ.get("STOCK_TRIGGER", "1 second")
 
 # spark hands back naive UTC datetimes: the connection is pinned to UTC so postgres (Europe/Paris by default) reads them right
 DSN = "host=%s dbname=%s user=%s password=%s options='-c timezone=UTC'" % (os.environ["DB_HOST"], os.environ["DB_NAME"],
@@ -135,10 +139,22 @@ def write_visits(df, batch_id):
 # stock -----------------------------------------------------------------------------------------------------------------
 stock = kafka("stock.events", T.StructType([
     T.StructField("event_id", T.StringType()), T.StructField("type", T.StringType()), T.StructField("warehouse_id", T.LongType()),
-    T.StructField("warehouse_used", T.IntegerType()), T.StructField("warehouse_capacity", T.IntegerType()), T.StructField("ts", T.StringType())]))
+    T.StructField("warehouse_used", T.IntegerType()), T.StructField("warehouse_capacity", T.IntegerType()),
+    T.StructField("product_id", T.IntegerType()), T.StructField("product_available", T.IntegerType()), T.StructField("ts", T.StringType())]))
 
 
 def write_stock(df, batch_id):
+    # stock-out coming: the latest level of each product in this batch, alert while it is low (sold out = 0 included)
+    low = (df.where(F.col("product_available").isNotNull()).groupBy("product_id")
+           .agg(F.max_by(F.struct("product_available", "ts"), "ts").alias("l")).select("product_id", "l.*")
+           .where(F.col("product_available") <= LOW_UNITS).collect())
+    if low:
+        with psycopg.connect(DSN) as conn:
+            for r in low:
+                # one alert per product and hour (updated in place), so a busy product does not push the other alerts away
+                alert(conn, "low_stock_%d" % r["product_id"], r["ts"].replace(minute=0, second=0, microsecond=0),
+                      "critical" if r["product_available"] <= 0 else "warning",
+                      "product %d: %d units left in all sites" % (r["product_id"], r["product_available"]), r["product_available"])
     latest = (df.where(F.col("warehouse_used").isNotNull() & (F.col("warehouse_capacity") > 0))
               .groupBy("warehouse_id").agg(F.max_by(F.struct("warehouse_used", "warehouse_capacity", "ts"), "ts").alias("l"))
               .select("warehouse_id", "l.*").collect())
@@ -159,16 +175,16 @@ def write_stock(df, batch_id):
 
 
 # start -----------------------------------------------------------------------------------------------------------------
-def start(name, df, fn, mode):
+def start(name, df, fn, mode, trigger=TRIGGER):
     return (df.writeStream.queryName(name).outputMode(mode).foreachBatch(fn)
             .option("checkpointLocation", "%s/%s" % (CHECKPOINTS, "orders_kpi" if name == "orders" else name))
-            .trigger(processingTime="5 seconds").start())
+            .trigger(processingTime=trigger).start())
 
 
 queries = [start("orders", orders_per_minute, write_orders, "update"),
            start("clicks", traffic, write_traffic, "update"),
            start("carts", visits, write_visits, "append"),
-           start("stock", stock, write_stock, "append")]
+           start("stock", stock, write_stock, "append", STOCK_TRIGGER)]
 
 
 def offsets_total(progress, key):
@@ -182,11 +198,14 @@ def offsets_total(progress, key):
 seen = {}
 while any(q.isActive for q in queries):
     time.sleep(4)
-    for q in queries:
-        p = q.lastProgress
-        if not p or p["batchId"] == seen.get(q.name) or not p.get("numInputRows"):
+    # recentProgress, not lastProgress: a stateful query runs an empty batch right after a data batch (to move the
+    # watermark), so looking only at the last one would miss most of the batches that read something
+    for q, p in [(q, p) for q in queries for p in q.recentProgress]:
+        if p["batchId"] <= seen.get(q.name, -1):
             continue
         seen[q.name] = p["batchId"]
+        if not p.get("numInputRows"):
+            continue
         lag = offsets_total(p, "latestOffset") - offsets_total(p, "endOffset")
         with psycopg.connect(DSN) as conn:
             conn.execute("INSERT INTO analytics.pipeline_progress (query_name, batch_id, input_rows, input_rate, processed_rate, batch_ms, lag_messages) "

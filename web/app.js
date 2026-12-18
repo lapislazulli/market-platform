@@ -188,7 +188,8 @@ function viewMyOrders() {
     </tbody></table></div></div>`;
 }
 
-const STATUS = { paid: ['Payée', 'p-ok'], payment_failed: ['Paiement refusé', 'p-bad'], cancelled: ['Annulée', 'p-grey'], preparing: ['En préparation', 'p-info'], delivered: ['Livrée', 'p-grey'], pending: ['En attente', 'p-warn'] };
+const STATUS = { paid: ['Payée', 'p-ok'], payment_failed: ['Paiement refusé', 'p-bad'], cancelled: ['Annulée', 'p-grey'], preparing: ['En préparation', 'p-info'], shipped: ['Expédiée', 'p-info'], delivered: ['Livrée', 'p-grey'], pending: ['En attente', 'p-warn'] };
+const NEXT_STEP = { paid: ['preparing', 'Préparer'], preparing: ['shipped', 'Expédier'], shipped: ['delivered', 'Livrée'] };   // same order as the Orders service
 const statusPill = s => `<span class="pill ${(STATUS[s] || [s, 'p-grey'])[1]}">${(STATUS[s] || [s])[0]}</span>`;
 
 function viewOverview() {
@@ -209,6 +210,7 @@ function viewOverview() {
     <div class="grid two">
       <div class="grid" style="align-content:start">
         <div class="card"><h2>Commandes par minute <small>rouge = paiements refusés</small></h2><div class="bars">${bars || '<p class="empty">Pas encore de données : lancez make replay</p>'}</div></div>
+        <div class="card"><h2>Commandes heure par heure <small>aujourd'hui · fenêtres Spark regroupées par heure</small></h2><div class="bars">${hourBars(d.orders_per_hour || []) || '<p class="empty">Pas encore de commandes aujourd\'hui.</p>'}</div></div>
         <div class="card"><h2>Parcours sur le site aujourd'hui <small>topic clicks.events → Spark</small></h2><table class="tbl">
           <tr><td>Pages vues</td><td class="mono">${(t.page_views ?? 0).toLocaleString('fr-FR')}</td></tr>
           <tr><td>Produits consultés</td><td class="mono">${(t.product_views ?? 0).toLocaleString('fr-FR')}</td></tr>
@@ -234,12 +236,17 @@ function viewOverview() {
     </div>`;
 }
 
+function hourBars(ph) {
+  const max = Math.max(1, ...ph.map(h => h.orders));
+  return ph.map(h => `<div class="bar" title="${h.hour} h : ${h.orders} commandes, ${EUR(h.revenue_cents)}"><b style="height:${Math.round(110 * h.orders / max)}px"></b>${esc(h.hour)}h</div>`).join('');
+}
+
 function viewOrders() {
-  const o = S.data.orders || [];
+  const o = S.data.orders || [], canMove = ['admin', 'logistics'].includes(role());
   return `<div class="card"><h2>Commandes récentes <small>${o.length} affichées</small></h2><div class="scroll"><table class="tbl">
-    <thead><tr><th>Référence</th><th>Client</th><th>Montant</th><th>Statut</th><th>Date</th></tr></thead><tbody>
-    ${o.map(x => `<tr><td class="mono">${esc(x.reference)}</td><td>${esc(x.customer)}</td><td class="mono">${EUR(x.total_cents)}</td><td>${statusPill(x.status)}</td><td class="sub">${new Date(x.created_at).toLocaleString('fr-FR')}</td></tr>`).join('')}
-    </tbody></table></div><p class="sub">Lecture : admin, analyst, logistics. Création : admin, client (pour lui-même) ou compte de service.</p></div>`;
+    <thead><tr><th>Référence</th><th>Client</th><th>Montant</th><th>Statut</th><th>Date</th>${canMove ? '<th>Livraison</th>' : ''}</tr></thead><tbody>
+    ${o.map(x => `<tr><td class="mono">${esc(x.reference)}</td><td>${esc(x.customer)}</td><td class="mono">${EUR(x.total_cents)}</td><td>${statusPill(x.status)}</td><td class="sub">${new Date(x.created_at).toLocaleString('fr-FR')}</td>${canMove ? `<td>${NEXT_STEP[x.status] ? `<button class="btn sm" data-act="step" data-id="${esc(x.reference)}" data-to="${NEXT_STEP[x.status][0]}">${NEXT_STEP[x.status][1]}</button>` : ''}</td>` : ''}</tr>`).join('')}
+    </tbody></table></div><p class="sub">Lecture : admin, analyst, logistics. Création : admin, client (pour lui-même) ou compte de service. Livraison (une étape à la fois, publiée dans deliveries.events) : admin, logistics.</p></div>`;
 }
 
 const ALL_CATEGORIES = ['Produits laitiers', 'Boulangerie', 'Charcuterie', 'Plats préparés', 'Surgelés', 'Boissons', 'Fruits et légumes',
@@ -470,6 +477,11 @@ document.addEventListener('click', async ev => {
   if (a === 'paris') { S.pos = [48.8566, 2.3522]; return go('shop'); }
   if (a === 'lyon') { S.pos = [45.764, 4.8357]; return go('shop'); }
   if (a === 'marseille') { S.pos = [43.2965, 5.3698]; return go('shop'); }
+  if (a === 'step') {
+    const { status, data } = await api('POST', `/v1/orders/${encodeURIComponent(id)}/status`, { status: b.dataset.to });
+    toast(status === 200 ? `${id} : ${(STATUS[data.status] || [data.status])[0]}` : (data && data.detail) || 'Refusé (' + status + ')', status !== 200);
+    return go('orders');
+  }
   try {
     if (a === 'archive') { await gql('mutation($i: Int!) { archiveProduct(productId: $i) { productId } }', { i: +id }); toast('Produit archivé (status = inactive)'); }
     if (a === 'restore') { await gql('mutation($i: Int!) { restoreProduct(productId: $i) { productId } }', { i: +id }); toast('Produit réactivé'); }
