@@ -1,5 +1,11 @@
 name: ci
-on: [push, pull_request]
+# runs for changes to the platform itself (services, contracts, streaming, lake, compose, scripts, tests);
+# a push that only touches documentation or figures does not start the pipeline
+on:
+  push:
+    paths-ignore: ['docs/**', '**/*.md', 'LICENSE']
+  pull_request:
+    paths-ignore: ['docs/**', '**/*.md', 'LICENSE']
 jobs:
   tests:
     runs-on: ubuntu-latest
