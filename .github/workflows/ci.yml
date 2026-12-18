@@ -6,6 +6,7 @@ on:
     paths-ignore: ['docs/**', '**/*.md', 'LICENSE']
   pull_request:
     paths-ignore: ['docs/**', '**/*.md', 'LICENSE']
+  workflow_dispatch:        # "Run workflow" button: a full system check on demand
 jobs:
   tests:
     runs-on: ubuntu-latest
@@ -36,14 +37,14 @@ jobs:
   e2e:
     runs-on: ubuntu-latest
     needs: tests
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - name: start the platform
         run: |
           cp .env.example .env
           set -a; . ./.env; set +a
-          docker compose up -d --build
+          docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build   # dev ports: the concurrency test calls Orders directly
           for c in market-postgres market-mongodb market-auth market-stock market-payment market-catalog market-orders market-dashboard market-tracking; do
             for i in $(seq 1 90); do [ "$(docker inspect -f '{{.State.Health.Status}}' $c)" = healthy ] && break; sleep 2; done
             [ "$(docker inspect -f '{{.State.Health.Status}}' $c)" = healthy ] || { docker logs --tail 30 $c; exit 1; }
@@ -54,12 +55,26 @@ jobs:
           docker exec -i market-postgres psql -q -v ON_ERROR_STOP=1 -U "$POSTGRES_SUPERUSER" -d "$POSTGRES_DB" < volet1-storage/postgres/scripts/seed.sql
           docker exec -i market-mongodb mongosh -u "$MONGO_INITDB_ROOT_USERNAME" -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin "$MONGO_DB" --quiet < volet1-storage/mongodb/scripts/seed.js
           make topics
+      - name: start the spark streaming job (warms up during the next tests)
+        run: docker compose -f docker-compose.yml -f docker-compose.dev.yml --profile streaming up -d --build streaming
       - name: geolocated stores (address API, as in make all)
         run: python3 loaders/load_stores.py
       - name: end-to-end smoke test (through the gateway)
         run: python3 tests/e2e/smoke.py
-      - name: live contract tests
+      - name: live contract tests (REST, GraphQL and the kafka messages)
         run: ./tests/contract/run_live.sh
+      - name: wait for spark's first batch
+        run: |
+          set -a; . ./.env; set +a
+          for i in $(seq 1 60); do
+            n=$(docker exec market-postgres psql -U "$POSTGRES_SUPERUSER" -d "$POSTGRES_DB" -Atc "SELECT count(*) FROM analytics.pipeline_progress" 2>/dev/null || echo 0)
+            [ "${n:-0}" -gt 0 ] && echo "spark is processing ($n batches)" && exit 0; sleep 5
+          done
+          docker logs --tail 60 market-streaming; exit 1
+      - name: real-time path (clicks, abandoned carts, stock-out, fill rate, deliveries, alerts)
+        run: python3 tests/e2e/events.py
+      - name: stock race (80 buyers, 30 units, no overselling)
+        run: python3 tests/e2e/concurrency.py
       - name: logs on failure
         if: failure()
-        run: docker compose logs --tail 80
+        run: docker compose --profile streaming logs --tail 80
