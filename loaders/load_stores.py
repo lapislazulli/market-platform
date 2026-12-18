@@ -15,10 +15,14 @@ STORES = [  # (city, street used for geocoding)
 ]
 
 
-def geocode(query):
+def geocode(query, attempts=3):
     url = "https://api-adresse.data.gouv.fr/search/?limit=1&q=" + urllib.parse.quote(query)
-    status, body = http("GET", url)
-    if status != 200 or not body.get("features"):
+    for attempt in range(attempts):   # the public API sometimes answers empty or fails: try again before skipping a store
+        status, body = http("GET", url)
+        if status == 200 and (body or {}).get("features"):
+            break
+        time.sleep(1.5 * (attempt + 1))
+    else:
         return None
     lon, lat = body["features"][0]["geometry"]["coordinates"]       # GeoJSON order is lon, lat
     return lat, lon, body["features"][0]["properties"]["label"]
