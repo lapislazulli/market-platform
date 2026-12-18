@@ -1,0 +1,108 @@
+asyncapi: 3.0.0
+info:
+  title: Market — événements Kafka
+  version: 1.0.0
+  description: |
+    Contrat des messages publiés dans Kafka. Écrit avant le code, comme les contrats OpenAPI et GraphQL.
+    Chaque topic a 3 partitions ; la clé fixe l'ordre (une commande, une session ou un site).
+    Les producteurs publient au mieux (pas d'outbox, ADR-004) avec un producteur idempotent (acks=all).
+    tests/contract/test_runtime.py lit les vrais messages de chaque topic et les valide contre ces schémas.
+defaultContentType: application/json
+servers:
+  local:
+    host: kafka:19092
+    protocol: kafka
+channels:
+  orders:
+    address: orders.events
+    description: "Issue finale de chaque commande. Clé : référence de commande. Producteur : Orders. Consommateurs : Spark (requête orders), lac."
+    messages:
+      orderCompleted: { $ref: '#/components/messages/OrderCompleted' }
+  clicks:
+    address: clicks.events
+    description: "Parcours sur le site. Clé : session. Producteur : Tracking. Consommateurs : Spark (clicks, carts), lac."
+    messages:
+      click: { $ref: '#/components/messages/Click' }
+  stock:
+    address: stock.events
+    description: "Mouvements de stock, publiés après le commit. Clé : site. Producteur : Stock. Consommateurs : Spark (stock), lac."
+    messages:
+      stockMove: { $ref: '#/components/messages/StockMove' }
+  deliveries:
+    address: deliveries.events
+    description: "Étapes de livraison. Clé : référence de commande. Producteur : Orders. Consommateur : lac."
+    messages:
+      deliveryStatus: { $ref: '#/components/messages/DeliveryStatus' }
+operations:
+  publishOrder: { action: send, channel: { $ref: '#/channels/orders' } }
+  publishClick: { action: send, channel: { $ref: '#/channels/clicks' } }
+  publishStock: { action: send, channel: { $ref: '#/channels/stock' } }
+  publishDelivery: { action: send, channel: { $ref: '#/channels/deliveries' } }
+components:
+  messages:
+    OrderCompleted:
+      payload:
+        type: object
+        required: [event_id, type, order_ref, status, total_cents, lines, customer_hash, ts]
+        properties:
+          event_id: { type: string, description: "<référence>:<statut>, sert au dédoublonnage dans Spark" }
+          type: { const: order_completed }
+          order_ref: { type: string }
+          status: { enum: [paid, payment_failed, cancelled] }
+          total_cents: { type: integer, minimum: 0 }
+          lines:
+            type: array
+            items:
+              type: object
+              required: [product_id, qty]
+              properties:
+                product_id: { type: integer }
+                qty: { type: integer, minimum: 1 }
+          customer_hash: { type: string, pattern: '^[0-9a-f]{12}$', description: pseudonyme de l'e-mail (hash avec clé), jamais l'e-mail }
+          ts: { type: string, format: date-time }
+    Click:
+      payload:
+        type: object
+        required: [event_id, type, session_id, ts]
+        properties:
+          event_id: { type: string }
+          type: { enum: [page_view, product_view, search, add_to_cart, remove_from_cart, checkout] }
+          session_id: { type: string, minLength: 8, maxLength: 64 }
+          product_id: { type: integer }
+          qty: { type: integer, minimum: 1, maximum: 100 }
+          page: { type: string, maxLength: 40 }
+          query: { type: string, maxLength: 80 }
+          account_id: { type: string, description: id du compte si un jeton valide a été envoyé (pas d'e-mail) }
+          ts: { type: string, format: date-time, description: heure de réception par le service Tracking }
+          client_ts: { type: string, format: date-time, description: heure vue par le navigateur }
+    StockMove:
+      payload:
+        type: object
+        required: [event_id, type, product_id, warehouse_id, qty, warehouse_used, warehouse_capacity, product_available, ts]
+        properties:
+          event_id: { type: string }
+          type:
+            enum: [lot_received, lot_expired, lot_donated, lot_transferred_out, lot_transferred_in, stock_line_created,
+                   stock_adjusted, stock_line_deleted, stock_reserved, stock_released]
+          product_id: { type: integer }
+          warehouse_id: { type: integer }
+          qty: { type: integer, minimum: 0 }
+          warehouse_used: { type: [integer, 'null'], minimum: 0, description: unités sur le site après le mouvement }
+          warehouse_capacity: { type: [integer, 'null'], minimum: 1 }
+          product_available: { type: integer, description: "unités vendables du produit, tous sites, après le mouvement (alerte de rupture proche)" }
+          lot_id: { type: integer }
+          order_ref: { type: string }
+          to_warehouse_id: { type: integer }
+          from_warehouse_id: { type: integer }
+          ts: { type: string, format: date-time }
+    DeliveryStatus:
+      payload:
+        type: object
+        required: [event_id, type, order_ref, previous_status, status, ts]
+        properties:
+          event_id: { type: string, description: "<référence>:<statut>" }
+          type: { const: delivery_status }
+          order_ref: { type: string }
+          previous_status: { enum: [paid, preparing, shipped] }
+          status: { enum: [preparing, shipped, delivered] }
+          ts: { type: string, format: date-time }

@@ -172,3 +172,39 @@ def test_live_graphql_answer_has_the_contract_types():
     assert status == 200 and not data.get("errors"), data
     for p in data["data"]["products"]:
         assert isinstance(p["productId"], int) and isinstance(p["name"], str) and isinstance(p["effectivePriceCents"], int) and isinstance(p["attributes"], dict)
+
+
+# ---------------------------------------------------------------- kafka messages against contracts/asyncapi/events.yaml
+STARTED_MS = int(time.time() * 1000) - 5000   # only messages produced by this test run (older ones predate the contract version)
+EVENTS = yaml.safe_load(open(os.path.join(ROOT, "contracts", "asyncapi", "events.yaml"), encoding="utf-8"))
+
+
+def recent_messages(topic):
+    from confluent_kafka import Consumer, TopicPartition
+    c = Consumer({"bootstrap.servers": os.environ.get("KAFKA_BOOTSTRAP", "kafka:19092"), "group.id": "contract-test-%d" % time.time(),
+                  "enable.auto.commit": False})
+    parts = c.list_topics(topic, timeout=10).topics[topic].partitions
+    starts = c.offsets_for_times([TopicPartition(topic, p, STARTED_MS) for p in parts], timeout=10)
+    c.assign([tp for tp in starts if tp.offset >= 0])
+    out, idle = [], 0
+    while idle < 3 and len(out) < 500:
+        m = c.poll(1.0)
+        if m is None:
+            idle += 1
+        elif not m.error():
+            out.append(json.loads(m.value()))
+    c.close()
+    return out
+
+
+@pytest.mark.parametrize("channel", ["orders", "clicks", "stock", "deliveries"])
+def test_kafka_messages_match_the_event_contract(channel):
+    ch = EVENTS["channels"][channel]
+    (ref,) = [m["$ref"] for m in ch["messages"].values()]
+    schema = EVENTS["components"]["messages"][ref.rsplit("/", 1)[1]]["payload"]
+    msgs = recent_messages(ch["address"])
+    assert msgs, "no message on %s during the test run" % ch["address"]
+    for m in msgs:
+        errors = list(Draft202012Validator(schema).iter_errors(m))
+        assert not errors, "%s: %s in %s" % (ch["address"], errors[0].message, m)
+
